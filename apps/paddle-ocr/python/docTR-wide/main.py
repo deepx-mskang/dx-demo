@@ -27,19 +27,34 @@ try:
 except ImportError as exc:
     raise RuntimeError(f"dx_engine is required for docTR-wide Python backend: {exc}") from exc
 
-from PyQt5.QtCore import Qt, QTimer
-from PyQt5.QtGui import QFont, QImage, QPixmap
+from PyQt5.QtCore import Qt, QTimer, QRectF
+from PyQt5.QtGui import QColor, QFont, QFontDatabase, QFontMetricsF, QImage, QPainter, QPixmap
 from PyQt5.QtWidgets import (
     QApplication,
+    QCheckBox,
+    QFrame,
+    QGridLayout,
     QHBoxLayout,
     QLabel,
-    QMainWindow,
-    QPlainTextEdit,
+    QLayout,
     QPushButton,
-    QSizePolicy,
+    QSlider,
     QVBoxLayout,
     QWidget,
 )
+
+# Palette & base layout matching apps/paddle-ocr/cpp/docTR-wide/main.cpp
+K_BG = "#1e1e1e"
+K_PANEL = "#252526"
+K_CARD = "#2d2d30"
+K_ACCENT = "#2949FF"
+K_ACCENT_DARK = "#1332A5"
+K_HIGHLIGHT = "#00D7F4"
+K_TEXT = "#cccccc"
+K_TEXT_DIM = "#858585"
+K_BORDER = "#3c3c3c"
+BASE_W = 1920.0
+BASE_H = 1080.0
 
 DET_SIZE = 1024
 REC_HEIGHT = 32
@@ -327,13 +342,103 @@ class DocTRPipeline:
                 pass
 
 
+def center_square_crop(frame: np.ndarray) -> np.ndarray:
+    h, w = frame.shape[:2]
+    side = min(h, w)
+    x0 = (w - side) // 2
+    y0 = (h - side) // 2
+    return frame[y0:y0 + side, x0:x0 + side].copy()
+
+
+def apply_unsharp_mask(frame: np.ndarray) -> np.ndarray:
+    blurred = cv2.GaussianBlur(frame, (0, 0), sigmaX=1.2)
+    return cv2.addWeighted(frame, 1.45, blurred, -0.45, 0)
+
+
+def render_left_overlay(
+    bgr: np.ndarray,
+    items: list[tuple[np.ndarray, str, float]],
+    out_side: int,
+) -> QImage:
+    if out_side <= 0:
+        out_side = bgr.shape[0]
+    display = cv2.resize(bgr, (out_side, out_side), interpolation=cv2.INTER_AREA if out_side < bgr.shape[0] else cv2.INTER_LINEAR)
+    sx = out_side / max(1.0, float(bgr.shape[1]))
+    sy = out_side / max(1.0, float(bgr.shape[0]))
+    polys = []
+    for poly, text, _ in items:
+        if not text:
+            continue
+        pts = poly.copy().astype(np.float32)
+        pts[:, 0] *= sx
+        pts[:, 1] *= sy
+        polys.append(np.round(pts).astype(np.int32).reshape((-1, 1, 2)))
+    if polys:
+        overlay = display.copy()
+        cv2.fillPoly(overlay, polys, (255, 73, 41))   # BGR #2949FF
+        cv2.addWeighted(display, 0.86, overlay, 0.14, 0.0, display)
+        stroke = max(1, int(round(out_side / 512.0)))
+        cv2.polylines(display, polys, True, (244, 215, 0), stroke, cv2.LINE_AA)  # BGR #00D7F4
+    rgb = cv2.cvtColor(display, cv2.COLOR_BGR2RGB)
+    h, w, ch = rgb.shape
+    return QImage(rgb.data, w, h, ch * w, QImage.Format_RGB888).copy()
+
+
+def render_right_text_canvas(
+    src_shape: tuple[int, int],
+    items: list[tuple[np.ndarray, str, float]],
+    out_side: int,
+    font_family: str,
+) -> QImage:
+    out_side = max(64, out_side)
+    src_h, src_w = src_shape
+    canvas = QImage(out_side, out_side, QImage.Format_RGB888)
+    canvas.fill(Qt.white)
+    painter = QPainter(canvas)
+    painter.setRenderHint(QPainter.TextAntialiasing, True)
+    painter.setPen(Qt.black)
+    sx = out_side / max(1.0, float(src_w))
+    sy = out_side / max(1.0, float(src_h))
+    font = QFont(font_family)
+    for poly, text, _ in items:
+        if not text:
+            continue
+        x1 = float(np.min(poly[:, 0])) * sx
+        y1 = float(np.min(poly[:, 1])) * sy
+        x2 = float(np.max(poly[:, 0])) * sx
+        y2 = float(np.max(poly[:, 1])) * sy
+        bw = max(4.0, x2 - x1)
+        bh = max(8.0, y2 - y1)
+        px = max(8, int(round(bh * 0.78)))
+        font.setPixelSize(px)
+        fm = QFontMetricsF(font)
+        tw = max(1.0, fm.horizontalAdvance(text))
+        if tw > bw * 1.05:
+            px = max(7, int(round(px * (bw / tw))))
+            font.setPixelSize(px)
+        painter.setFont(font)
+        painter.drawText(QRectF(x1, y1, bw + 4.0, bh + 4.0), Qt.AlignLeft | Qt.AlignVCenter, text)
+    painter.end()
+    return canvas
+
+
 class DocTRWorker(threading.Thread):
-    def __init__(self, args: argparse.Namespace, pipeline: DocTRPipeline, out_queue: "queue.Queue[tuple[np.ndarray, list[str], float, float]]") -> None:
+    def __init__(self, args: argparse.Namespace, pipeline: DocTRPipeline, out_queue: "queue.Queue") -> None:
         super().__init__(daemon=True)
         self.args = args
         self.pipeline = pipeline
         self.out_queue = out_queue
         self.stop_event = threading.Event()
+        self.paused = threading.Event()
+        self.sharpness_enabled = bool(args.enable_sharpness)
+        self._focus_lock = threading.Lock()
+        self._pending_focus: int | None = None
+        self.focus_supported = False
+        self.initial_focus = 50
+
+    def set_focus(self, value: int) -> None:
+        with self._focus_lock:
+            self._pending_focus = int(value)
 
     def run(self) -> None:
         if self.args.video:
@@ -349,43 +454,50 @@ class DocTRWorker(threading.Thread):
                 cap.set(cv2.CAP_PROP_FRAME_HEIGHT, int(h_s))
             if self.args.fps > 0:
                 cap.set(cv2.CAP_PROP_FPS, self.args.fps)
+            try:
+                cap.set(cv2.CAP_PROP_AUTOFOCUS, 0)
+                cur = cap.get(cv2.CAP_PROP_FOCUS)
+                if cur is not None and cur >= 0:
+                    self.focus_supported = True
+                    self.initial_focus = int(np.clip(cur, 0, 100))
+            except Exception:
+                pass
 
         if not cap.isOpened():
             src = self.args.video if self.args.video else f"camera {self.args.camera}"
             print(f"[doctr-py] Failed to open {src}", file=sys.stderr)
             return
 
-        fps_smooth = 0.0
-        t_prev = time.perf_counter()
         frames = 0
         try:
             while not self.stop_event.is_set():
-                ret, frame = cap.read()
-                if not ret or frame is None:
+                if is_camera:
+                    with self._focus_lock:
+                        pf = self._pending_focus
+                        self._pending_focus = None
+                    if pf is not None:
+                        try:
+                            cap.set(cv2.CAP_PROP_FOCUS, float(pf))
+                        except Exception:
+                            pass
+
+                if self.paused.is_set():
+                    time.sleep(0.03)
+                    continue
+
+                ret, raw = cap.read()
+                if not ret or raw is None:
                     if not is_camera:
                         cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
                         continue
                     time.sleep(0.01)
                     continue
 
+                frame = center_square_crop(raw)
+                if self.sharpness_enabled:
+                    frame = apply_unsharp_mask(frame)
+
                 items, e2e_ms = self.pipeline.run(frame)
-                vis = frame.copy()
-                lines: list[str] = []
-                for poly, text, conf in items:
-                    pts = np.round(poly).astype(np.int32).reshape((-1, 1, 2))
-                    cv2.polylines(vis, [pts], True, (0, 255, 0), 2, cv2.LINE_AA)
-                    ax = int(max(0, np.min(pts[:, 0, 0])))
-                    ay = int(max(20, np.min(pts[:, 0, 1]) - 5))
-                    ascii_txt = "".join(c if 32 <= ord(c) < 127 else "?" for c in text)
-                    cv2.putText(vis, ascii_txt, (ax, ay), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (0, 0, 255), 1, cv2.LINE_AA)
-                    lines.append(f"{text}  ({conf:.2f})")
-
-                now = time.perf_counter()
-                dt = max(1e-6, now - t_prev)
-                t_prev = now
-                inst = 1.0 / dt
-                fps_smooth = inst if fps_smooth <= 0.0 else (fps_smooth * 0.8 + inst * 0.2)
-
                 frames += 1
                 if frames == 1:
                     notify_launcher_ready()
@@ -394,90 +506,345 @@ class DocTRWorker(threading.Thread):
                         self.out_queue.get_nowait()
                     except queue.Empty:
                         pass
-                self.out_queue.put((vis, lines, fps_smooth, e2e_ms))
+                self.out_queue.put((frame, items, e2e_ms))
         finally:
+            if is_camera:
+                try:
+                    cap.set(cv2.CAP_PROP_AUTOFOCUS, 1)
+                except Exception:
+                    pass
             cap.release()
 
 
-class DocTRWindow(QMainWindow):
+def _load_ocr_font_family(here: Path) -> str:
+    for cand in (
+        here.parent.parent / "cpp" / "docTR-wide" / "assets" / "NotoSansJP-VariableFont_wght.ttf",
+        here.parent / "engine" / "fonts" / "NotoSansJP-VariableFont_wght.ttf",
+    ):
+        if cand.is_file():
+            fid = QFontDatabase.addApplicationFont(str(cand))
+            if fid >= 0:
+                fams = QFontDatabase.applicationFontFamilies(fid)
+                if fams:
+                    return fams[0]
+    return "Sans Serif"
+
+
+def _load_deepx_logo(here: Path, height: int) -> QPixmap:
+    repo_root = here.parent.parent.parent.parent
+    for cand in (
+        repo_root / "assets" / "brand" / "deepx_logo_white.png",
+        repo_root / "launcher" / "assets" / "deepx-logo-white.png",
+        repo_root / "launcher" / "assets" / "logo.png",
+    ):
+        if cand.is_file():
+            pm = QPixmap(str(cand))
+            if not pm.isNull():
+                return pm.scaledToHeight(height, Qt.SmoothTransformation)
+    return QPixmap()
+
+
+class DocTRWindow(QWidget):
+    """Matches apps/paddle-ocr/cpp/docTR-wide/main.cpp UI (1824x1072 scaled block)."""
+
     def __init__(self, args: argparse.Namespace, pipeline: DocTRPipeline) -> None:
         super().__init__()
-        self.setWindowTitle(f"DEEPX docTR OCR (Python - {pipeline.det_name} + {pipeline.rec_name})")
-        self.setStyleSheet("background-color: #0b101b; color: #eef2f8;")
-        self._queue: "queue.Queue[tuple[np.ndarray, list[str], float, float]]" = queue.Queue(maxsize=2)
+        self._args = args
+        self._pipeline = pipeline
+        self._here = Path(__file__).resolve().parent
+        self._font_family = _load_ocr_font_family(self._here)
+        self._ui_scale = 1.0
+        self._last_frame: np.ndarray | None = None
+        self._last_items: list[tuple[np.ndarray, str, float]] = []
+        self._focus_initialized = False
+
+        self.setWindowTitle("DX-M1 Live OCR Demo")
+        self.setStyleSheet(f"background-color: {K_BG}; color: {K_TEXT};")
+
+        self._queue: "queue.Queue" = queue.Queue(maxsize=2)
         self._worker = DocTRWorker(args, pipeline, self._queue)
 
-        central = QWidget(self)
-        self.setCentralWidget(central)
-        root = QHBoxLayout(central)
-        root.setContentsMargins(14, 14, 14, 14)
-        root.setSpacing(14)
-
-        self._img_label = QLabel("Starting docTR OCR (Python)...")
-        self._img_label.setAlignment(Qt.AlignCenter)
-        self._img_label.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Ignored)
-        self._img_label.setMinimumSize(1, 1)
-        self._img_label.setStyleSheet("background-color: #05080f; border: 1px solid #1f2b3f; border-radius: 8px;")
-        root.addWidget(self._img_label, stretch=3)
-
-        side = QVBoxLayout()
-        header_row = QHBoxLayout()
-        title = QLabel(f"DEEPX docTR (Python)\n{pipeline.det_name} + {pipeline.rec_name}")
-        title.setFont(QFont("Sans", 12, QFont.Bold))
-        title.setStyleSheet("color: #67e8f9;")
-        header_row.addWidget(title, stretch=1)
-
-        exit_btn = QPushButton("X")
-        exit_btn.setFixedSize(34, 34)
-        exit_btn.setCursor(Qt.PointingHandCursor)
-        exit_btn.setStyleSheet(
-            "QPushButton { background-color: #243044; color: #fff; border: 1px solid #415573; "
-            "border-radius: 6px; font-weight: bold; }"
-            "QPushButton:hover { background-color: #c62828; }"
-        )
-        exit_btn.clicked.connect(self.close)
-        header_row.addWidget(exit_btn)
-        side.addLayout(header_row)
-
-        self._stat = QLabel("FPS: --  |  E2E: -- ms  |  Items: 0")
-        self._stat.setStyleSheet("color: #80facf; font-weight: bold; padding: 4px 0;")
-        side.addWidget(self._stat)
-
-        self._text_box = QPlainTextEdit()
-        self._text_box.setReadOnly(True)
-        self._text_box.setFont(QFont("Monospace", 11))
-        self._text_box.setStyleSheet(
-            "background-color: #0f1726; color: #e5e7eb; border: 1px solid #1f2b3f; "
-            "border-radius: 8px; padding: 8px;"
-        )
-        side.addWidget(self._text_box, stretch=1)
-        root.addLayout(side, stretch=1)
+        self._init_ui()
+        self._apply_ui_scale(1.0)
 
         self._timer = QTimer(self)
         self._timer.timeout.connect(self._refresh)
         self._timer.start(30)
         self._worker.start()
 
+    def _init_ui(self) -> None:
+        root_layout = QGridLayout(self)
+        root_layout.setContentsMargins(0, 0, 0, 0)
+        root_layout.setSpacing(0)
+        root_layout.setSizeConstraint(QLayout.SetNoConstraint)
+
+        self._content = QWidget()
+        self._content.setStyleSheet("background: transparent; border: none;")
+        outer = QVBoxLayout(self._content)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+
+        # Title bar
+        self._title_bar = QFrame()
+        self._title_layout = QHBoxLayout(self._title_bar)
+        self._title_layout.setSpacing(0)
+        self._title_layout.addStretch(1)
+
+        self._logo_label = QLabel()
+        self._logo_label.setStyleSheet("background: transparent; border: none;")
+        self._title_layout.addWidget(self._logo_label, 0, Qt.AlignVCenter)
+
+        self._title_label = QLabel("DX-M1 Live OCR Demo")
+        self._title_label.setStyleSheet("color: #f4f4f5; background: transparent; border: none;")
+        self._title_layout.addWidget(self._title_label, 0, Qt.AlignVCenter)
+
+        self._title_info = QLabel()
+        self._title_info.setTextFormat(Qt.RichText)
+        self._title_info.setStyleSheet("background: transparent; border: none;")
+        self._title_layout.addWidget(self._title_info, 0, Qt.AlignVCenter)
+        self._title_layout.addStretch(1)
+        outer.addWidget(self._title_bar)
+
+        # Body: Left 1024x1024 + Right 800x1024 (800x800 OCR canvas + 800x224 controls)
+        self._body = QWidget()
+        self._body.setStyleSheet("background: transparent; border: none;")
+        body_lay = QHBoxLayout(self._body)
+        body_lay.setContentsMargins(0, 0, 0, 0)
+        body_lay.setSpacing(0)
+
+        self._left_label = QLabel("Waiting for camera" if not self._args.video else "Waiting for video")
+        self._left_label.setAlignment(Qt.AlignCenter)
+        body_lay.addWidget(self._left_label)
+
+        self._right_pane = QWidget()
+        self._right_pane.setStyleSheet("background: transparent; border: none;")
+        right_col = QVBoxLayout(self._right_pane)
+        right_col.setContentsMargins(0, 0, 0, 0)
+        right_col.setSpacing(0)
+
+        self._right_label = QLabel("Waiting for OCR")
+        self._right_label.setAlignment(Qt.AlignCenter)
+        right_col.addWidget(self._right_label)
+
+        # Controls panel
+        self._controls_panel = QFrame()
+        self._controls_layout = QVBoxLayout(self._controls_panel)
+
+        # Row 1: Sharpness + Pause + E2E FPS metric card
+        self._perf_row = QWidget()
+        self._perf_row.setStyleSheet("background: transparent; border: none;")
+        self._perf_layout = QHBoxLayout(self._perf_row)
+        self._perf_layout.setContentsMargins(0, 0, 0, 0)
+
+        self._sharp_cb = QCheckBox("Sharpness")
+        self._sharp_cb.setChecked(bool(self._args.enable_sharpness))
+        self._sharp_cb.toggled.connect(self._on_sharpness_toggled)
+        self._perf_layout.addWidget(self._sharp_cb, 1)
+
+        self._pause_btn = QPushButton("Pause")
+        self._pause_btn.setFocusPolicy(Qt.NoFocus)
+        self._pause_btn.clicked.connect(self._on_pause_clicked)
+        self._perf_layout.addWidget(self._pause_btn)
+
+        self._metric_frame = QFrame()
+        self._metric_layout = QHBoxLayout(self._metric_frame)
+        self._metric_name = QLabel("E2E FPS")
+        self._metric_layout.addWidget(self._metric_name)
+        self._metric_layout.addStretch(1)
+        self._e2e_value = QLabel("--")
+        self._e2e_value.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        self._metric_layout.addWidget(self._e2e_value)
+        self._perf_layout.addWidget(self._metric_frame, 1)
+
+        self._controls_layout.addWidget(self._perf_row)
+
+        # Row 2: AF Control slider
+        self._focus_row = QWidget()
+        self._focus_row.setStyleSheet("background: transparent; border: none;")
+        self._focus_layout = QHBoxLayout(self._focus_row)
+        self._focus_layout.setContentsMargins(0, 0, 0, 0)
+        self._focus_label = QLabel("AF Control")
+        self._focus_slider = QSlider(Qt.Horizontal)
+        self._focus_slider.setRange(0, 100)
+        self._focus_slider.setEnabled(False)
+        self._focus_slider.valueChanged.connect(self._worker.set_focus)
+        self._focus_layout.addWidget(self._focus_label)
+        self._focus_layout.addWidget(self._focus_slider, 1)
+        self._controls_layout.addWidget(self._focus_row)
+
+        # Row 3: Exit button
+        action_row = QHBoxLayout()
+        action_row.setContentsMargins(0, 0, 0, 0)
+        action_row.addStretch(1)
+        self._exit_btn = QPushButton("Exit")
+        self._exit_btn.setFocusPolicy(Qt.NoFocus)
+        self._exit_btn.clicked.connect(self.close)
+        action_row.addWidget(self._exit_btn)
+        self._controls_layout.addLayout(action_row)
+
+        right_col.addWidget(self._controls_panel)
+        body_lay.addWidget(self._right_pane)
+        outer.addWidget(self._body)
+        root_layout.addWidget(self._content, 0, 0, Qt.AlignCenter)
+
+    def _px(self, base: int, scale: float) -> int:
+        return 0 if base == 0 else max(1, int(round(base * scale)))
+
+    def _apply_ui_scale(self, scale: float) -> None:
+        self._ui_scale = scale
+        px = lambda b: self._px(b, scale)
+
+        left_side = px(1024)
+        right_w = px(800)
+        title_h = px(48)
+        content_w = left_side + right_w
+        body_h = left_side
+
+        self._content.setFixedSize(content_w, title_h + body_h)
+        self._title_bar.setFixedSize(content_w, title_h)
+        self._title_bar.setStyleSheet(
+            f"QFrame {{ background-color: {K_PANEL}; border: {px(1)}px solid {K_BORDER}; }}"
+        )
+        self._title_layout.setContentsMargins(px(24), 0, px(24), 0)
+
+        logo_h = max(16, px(18))
+        logo_pm = _load_deepx_logo(self._here, logo_h)
+        if not logo_pm.isNull():
+            self._logo_label.setPixmap(logo_pm)
+        else:
+            self._logo_label.setText("DEEPX")
+            self._logo_label.setStyleSheet(
+                f"color: #ffffff; font-size: {px(20)}px; font-weight: 900; background: transparent; border: none;"
+            )
+
+        tf = QFont("Sans", max(10, px(15)), QFont.Bold)
+        tf.setPixelSize(px(20))
+        self._title_label.setFont(tf)
+        self._title_label.setContentsMargins(max(px(12), (logo_h + 1) // 2), 0, 0, 0)
+        self._title_info.setText(
+            f"<span style='color:{K_TEXT_DIM}; font-size:{px(19)}px;'>&nbsp;&nbsp;|&nbsp;&nbsp;docTR:&nbsp;</span>"
+            f"<span style='color:{K_HIGHLIGHT}; font-size:{px(19)}px; font-weight:600;'>{self._pipeline.det_name}</span>"
+            f"<span style='color:{K_TEXT_DIM}; font-size:{px(17)}px;'> (DET)&nbsp;&nbsp;+&nbsp;&nbsp;</span>"
+            f"<span style='color:{K_HIGHLIGHT}; font-size:{px(19)}px; font-weight:600;'>{self._pipeline.rec_name}</span>"
+            f"<span style='color:{K_TEXT_DIM}; font-size:{px(17)}px;'> (RET)</span>"
+        )
+
+        self._body.setFixedSize(content_w, body_h)
+        img_css = (
+            f"border: {px(2)}px solid {K_BORDER}; background-color: {K_PANEL}; "
+            f"color: {K_TEXT_DIM}; font-size: {px(20)}px;"
+        )
+        self._left_label.setFixedSize(left_side, left_side)
+        self._left_label.setStyleSheet(img_css)
+
+        self._right_pane.setFixedSize(right_w, body_h)
+        self._right_label.setFixedSize(right_w, right_w)
+        self._right_label.setStyleSheet(img_css)
+
+        self._controls_panel.setFixedSize(right_w, body_h - right_w)
+        self._controls_panel.setStyleSheet(
+            f"QFrame {{ background-color: {K_PANEL}; border: {px(1)}px solid {K_BORDER}; }}"
+        )
+        self._controls_layout.setContentsMargins(px(18), px(14), px(18), px(14))
+        self._controls_layout.setSpacing(px(10))
+
+        self._perf_row.setFixedHeight(px(72))
+        self._perf_layout.setSpacing(px(16))
+        self._sharp_cb.setStyleSheet(
+            f"QCheckBox {{ color: {K_TEXT_DIM}; font-size: {px(20)}px; font-weight: 600; "
+            f"border: none; background: transparent; spacing: {px(12)}px; }}"
+            f"QCheckBox::indicator {{ width: {px(24)}px; height: {px(24)}px; }}"
+            f"QCheckBox::indicator:unchecked {{ border: {px(2)}px solid {K_BORDER}; background: {K_CARD}; border-radius: {px(5)}px; }}"
+            f"QCheckBox::indicator:checked {{ border: {px(2)}px solid {K_ACCENT}; background: {K_ACCENT}; border-radius: {px(5)}px; }}"
+        )
+        self._pause_btn.setFixedSize(px(152), px(72))
+        self._pause_btn.setStyleSheet(
+            f"QPushButton {{ color: #f4f4f5; background-color: {K_CARD}; border: {px(1)}px solid {K_BORDER}; "
+            f"border-radius: {px(8)}px; font-size: {px(20)}px; font-weight: 600; }}"
+            f"QPushButton:hover {{ background-color: #36363a; border-color: {K_ACCENT}; }}"
+            f"QPushButton:pressed {{ background-color: {K_ACCENT_DARK}; }}"
+        )
+        self._metric_frame.setFixedHeight(px(72))
+        self._metric_frame.setStyleSheet(
+            f"QFrame {{ background-color: {K_CARD}; border: {px(1)}px solid {K_BORDER}; border-radius: {px(8)}px; }}"
+        )
+        self._metric_layout.setContentsMargins(px(18), px(8), px(18), px(8))
+        self._metric_layout.setSpacing(px(18))
+        self._metric_name.setStyleSheet(
+            f"font-size: {px(18)}px; font-weight: bold; color: {K_TEXT_DIM}; border: none; background: transparent;"
+        )
+        self._e2e_value.setStyleSheet(
+            f"font-size: {px(32)}px; font-weight: bold; color: {K_ACCENT}; border: none; background: transparent;"
+        )
+
+        self._focus_row.setFixedHeight(px(48))
+        self._focus_layout.setSpacing(px(16))
+        self._focus_label.setFixedWidth(px(126))
+        self._focus_label.setStyleSheet(
+            f"color: {K_TEXT_DIM}; font-size: {px(18)}px; font-weight: 600; border: none; background: transparent;"
+        )
+        groove_h = px(8)
+        handle_sz = max(groove_h, px(22))
+        self._focus_slider.setStyleSheet(
+            f"QSlider::groove:horizontal {{ height: {groove_h}px; background: {K_BORDER}; border-radius: {groove_h // 2}px; }}"
+            f"QSlider::handle:horizontal {{ background: {K_ACCENT}; width: {handle_sz}px; margin: -{(handle_sz - groove_h) // 2}px 0; border-radius: {handle_sz // 2}px; }}"
+            f"QSlider::sub-page:horizontal {{ background: {K_ACCENT_DARK}; border-radius: {groove_h // 2}px; }}"
+        )
+
+        self._exit_btn.setFixedSize(px(180), px(44))
+        self._exit_btn.setStyleSheet(
+            f"QPushButton {{ color: #f4f4f5; background-color: {K_CARD}; border: {px(1)}px solid {K_BORDER}; "
+            f"border-radius: {px(8)}px; font-size: {px(18)}px; font-weight: 600; }}"
+            f"QPushButton:hover {{ background-color: #36363a; border-color: {K_ACCENT}; }}"
+            f"QPushButton:pressed {{ background-color: {K_ACCENT_DARK}; }}"
+        )
+
+    def resizeEvent(self, event) -> None:  # type: ignore[override]
+        super().resizeEvent(event)
+        scale = float(np.clip(min(self.width() / BASE_W, self.height() / BASE_H), 0.25, 4.0))
+        if abs(scale - self._ui_scale) > 0.01:
+            self._apply_ui_scale(scale)
+
+    def _on_sharpness_toggled(self, checked: bool) -> None:
+        self._worker.sharpness_enabled = checked
+
+    def _on_pause_clicked(self) -> None:
+        if self._worker.paused.is_set():
+            self._worker.paused.clear()
+            self._pause_btn.setText("Pause")
+        else:
+            self._worker.paused.set()
+            self._pause_btn.setText("Resume")
+
     def _refresh(self) -> None:
+        if not self._focus_initialized and self._worker.focus_supported:
+            self._focus_initialized = True
+            self._focus_slider.blockSignals(True)
+            self._focus_slider.setValue(self._worker.initial_focus)
+            self._focus_slider.blockSignals(False)
+            self._focus_slider.setEnabled(True)
+
         try:
-            vis, lines, fps, e2e_ms = self._queue.get_nowait()
+            frame, items, e2e_ms = self._queue.get_nowait()
         except queue.Empty:
             return
-        rgb = cv2.cvtColor(vis, cv2.COLOR_BGR2RGB)
-        h, w, ch = rgb.shape
-        qimg = QImage(rgb.data, w, h, ch * w, QImage.Format_RGB888).copy()
-        target = self._img_label.contentsRect().size()
-        if target.width() > 0 and target.height() > 0:
-            pix = QPixmap.fromImage(qimg).scaled(
-                target, Qt.KeepAspectRatio, Qt.SmoothTransformation
-            )
-            self._img_label.setPixmap(pix)
-        self._stat.setText(f"FPS: {fps:.1f}  |  E2E: {e2e_ms:.0f} ms  |  Items: {len(lines)}")
-        self._text_box.setPlainText("\n".join(lines) if lines else "(No text detected)")
+        self._last_frame = frame
+        self._last_items = items
+
+        left_side = max(64, self._left_label.contentsRect().width())
+        right_side = max(64, self._right_label.contentsRect().width())
+        left_img = render_left_overlay(frame, items, left_side)
+        right_img = render_right_text_canvas(frame.shape[:2], items, right_side, self._font_family)
+        self._left_label.setPixmap(QPixmap.fromImage(left_img))
+        self._right_label.setPixmap(QPixmap.fromImage(right_img))
+        self._e2e_value.setText(f"{1000.0 / max(1e-6, e2e_ms):.2f}" if e2e_ms > 0.0 else "--")
 
     def keyPressEvent(self, event) -> None:  # type: ignore[override]
         if event.key() in (Qt.Key_Escape, Qt.Key_Q):
             self.close()
+            return
+        if event.key() == Qt.Key_Space:
+            self._on_pause_clicked()
             return
         if event.key() == Qt.Key_F:
             if self.isFullScreen():
@@ -488,6 +855,7 @@ class DocTRWindow(QMainWindow):
         super().keyPressEvent(event)
 
     def closeEvent(self, event) -> None:  # type: ignore[override]
+        self.hide()
         self._timer.stop()
         self._worker.stop_event.set()
         self._worker.join(timeout=2.0)
