@@ -32,6 +32,17 @@ if [ ! -f "${WEB_DIR}/app.py" ] || [ ! -x "${VENV_DIR}/bin/python" ]; then
     fi
 fi
 
+# Self-heal unfetched git-lfs pointer stubs in examples/ (otherwise Gradio fails
+# with "PIL.UnidentifiedImageError: cannot identify image file ...").
+if [ -d "${WEB_DIR}/examples" ] && grep -rlI "^version https://git-lfs.github.com/spec/v1" "${WEB_DIR}/examples" >/dev/null 2>&1; then
+    if command -v git-lfs >/dev/null 2>&1; then
+        echo "OCR Web example files are unfetched git-lfs pointers; pulling real files ..."
+        (cd "${WEB_DIR}" && git lfs pull) || true
+    else
+        echo "Warning: OCR Web example files are git-lfs pointers; install git-lfs and run 'git lfs pull' in ${WEB_DIR}." >&2
+    fi
+fi
+
 # The UI is only a front-end; text recognition runs on the PaddleOCR-deepx server.
 if curl -sf -m 2 "${OCR_HEALTH_URL}" > /dev/null 2>&1; then
     echo "OCR server already running at ${OCR_API_URL}"
