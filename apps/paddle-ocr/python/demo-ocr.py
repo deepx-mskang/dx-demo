@@ -395,7 +395,7 @@ class CameraThread(QThread):
             if not self.video_path:
                 self._set_autofocus(True)
             self.cap.release()
-        self.wait()
+        self.wait(1500)
 
 class OCRProcessThread(QThread):
     """Thread for OCR processing"""
@@ -460,7 +460,7 @@ class OCRProcessThread(QThread):
         
     def stop(self):
         self.running = False
-        self.wait()
+        self.wait(1500)
 
 class ClickableLabel(QLabel):
     clicked = Signal(int)  # Send index when clicked
@@ -1457,6 +1457,7 @@ class ImageViewerApp(QWidget):
             self.update_display_from_cached(pass_right_display=True)
         
     def closeEvent(self, event):
+        self.hide()
         if self.camera_thread:
             self.stop_camera()
         super().closeEvent(event)

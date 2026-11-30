@@ -306,28 +306,32 @@ class SFA3DApp:
         self.jobs_lock = threading.Lock()
         
         # Register callback
+        self._stopped = False
         self.session.register_callback(self._inference_callback)
         
-        self.worker_thread = threading.Thread(target=self._data_prep_loop)
-        self.decode_thread = threading.Thread(target=self._decode_loop)
+        self.worker_thread = threading.Thread(target=self._data_prep_loop, daemon=True)
+        self.decode_thread = threading.Thread(target=self._decode_loop, daemon=True)
         
         self.worker_thread.start()
         self.decode_thread.start()
 
     def stop(self):
+        if self._stopped:
+            return
+        self._stopped = True
         self.stop_event.set()
-        
-        # Cleanup DXNN session callbacks
+        self.worker_thread.join(timeout=1.5)
+        time.sleep(0.15)
         try:
-            if hasattr(self.session, 'unregister_callback'):
-                self.session.unregister_callback(self._inference_callback)
-            elif hasattr(self.session, 'clear_callback'):
-                self.session.clear_callback()
+            self.session.register_callback(None)
         except Exception:
             pass
-            
-        self.worker_thread.join()
-        self.decode_thread.join()
+        self.decode_thread.join(timeout=1.5)
+        if hasattr(self.session, 'dispose'):
+            try:
+                self.session.dispose()
+            except Exception:
+                pass
 
     def _inference_callback(self, outputs, user_arg):
         if self.stop_event.is_set():
@@ -511,10 +515,11 @@ class DemoWindow(QMainWindow):
 
     def keyPressEvent(self, event):
         if event.key() == Qt.Key_Escape or event.key() == Qt.Key_Q:
-            self.app_model.stop()
             self.close()
 
     def closeEvent(self, event):
+        self.hide()
+        self.timer.stop()
         self.app_model.stop()
         super().closeEvent(event)
 

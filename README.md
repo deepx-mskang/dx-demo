@@ -22,6 +22,7 @@ DEEPX NPU 런타임(DXRT)을 활용한 데모 모음입니다. 객체 검출, �
 | `build.sh` | 최상위 빌드 스크립트 (Python 환경 + OCR Web 환경 + 모든 C++ 데모) |
 | `setup_env.sh` | 공용 Python 가상환경 `.venv` 생성, `requirements.txt` 및 `dx_engine` 설치 |
 | `setup_assets.sh` | `.dxnn` 모델·테스트 비디오 다운로드 (`workspace/` 생성) |
+| `setup_ai_studio.sh` | DX AI Studio용 `DEEPX-AI/dx-all-suite` (`main` 브랜치) 자동 클론·업데이트 |
 | `clean_all.sh` | C++ 빌드 산출물 정리 (`build/`, `bin/`, `cmake-build-*`) |
 | `config.sh` | 카메라·브라우저 등 데모 공통 설정 |
 | `launcher/` | PyQt5 기반 통합 런처 |
@@ -149,19 +150,38 @@ workspace/
 
 ## Model Zoo 업데이트
 
-`apps/model-zoo/` 데모는 미리 받아 둔 정적 HTML 페이지를 브라우저로 엽니다. 최신 페이지로 갱신하려면 DEEPX 사내망에서 아래를 실행하세요. 별도 인증 토큰은 필요하지 않습니다.
+`apps/model-zoo/` 데모는 미리 받아 둔 정적 HTML 페이지를 브라우저로 엽니다. 최신 페이지로 갱신하려면 아래를 실행하세요.
 
 ```bash
 ./apps/model-zoo/update_modelzoo.sh
 ```
 
-`apps/model-zoo/DX_ModelZoo_<YYYYMMDD>.html` 로 저장하고 `DX_ModelZoo_latest.html` 심볼릭 링크를 새 파일로 바꿉니다. 런처의 **Model Zoo → Start** 는 이 링크를 엽니다. 다운로드가 실패하면 기존 HTML 과 링크를 그대로 유지합니다.
+기본적으로 `https://developer.deepx.ai/modelzoo/` 에 임베드된 단독 HTML 페이지를 내려받아 `apps/model-zoo/DX_ModelZoo_<YYYYMMDD>.html` 로 저장하고 `DX_ModelZoo_latest.html` 심볼릭 링크를 새 파일로 바꿉니다. 런처의 **Model Zoo → Start** 는 이 링크를 엽니다. 다운로드가 실패하면 기존 HTML 과 링크를 그대로 유지합니다.
 
 | 환경 변수 | 설명 |
 |-----------|------|
-| `DX_MODELZOO_URL` | publish 엔드포인트 변경 (기본: `https://modelzoo-publish-api.devops.dpx.ai/publish/html`) |
+| `DX_MODELZOO_URL` | 직접 다운로드할 HTML URL 지정 (기본: `https://developer.deepx.ai/modelzoo/` 의 iframe 소스) |
 
-`wget` 이 필요합니다 (`sudo apt install -y wget`). 엔드포인트는 사내 CA(`devops.dpx.ai`) 인증서를 쓰기 때문에 `--no-check-certificate` 로 받습니다.
+`curl` 또는 `wget` 이 필요합니다.
+
+---
+
+## DX AI Studio 설치 (`dx-all-suite`)
+
+런처의 **DX AI Studio** 카드는 `DEEPX-AI/dx-all-suite` 저장소의 `dx-ai-studio/` 를 실행합니다 (`$AI_STUDIO_DIR` → `~/dx-all-suite/dx-ai-studio` → `~/m1/dx-all-suite/dx-ai-studio` 순으로 탐색).
+
+이미 SDK가 설치돼 있으면 기존 경로를 그대로 사용하며 건드리지 않습니다. `dx-all-suite` 없이 DXRT 패키지만 설치된 환경에서는 아래 스크립트로 `main` 브랜치를 받을 수 있습니다 (`./build.sh` 실행 시에도 자동으로 확인하며, 런처에서 카드를 눌렀을 때 미설치 상태면 다운로드 확인 창이 뜹니다):
+
+```bash
+./setup_ai_studio.sh
+```
+
+| 옵션 / 환경 변수 | 설명 |
+|------------------|------|
+| `--dir <PATH>` / `DX_ALL_SUITE_DIR` | 클론 대상 경로 (기본: `~/dx-all-suite`) |
+| `--branch <NAME>` / `DX_ALL_SUITE_BRANCH` | 클론 브랜치 (기본: `main`) |
+| `--update` | 기존 clean 상태의 `dx-all-suite` 저장소를 fast-forward 최신화 |
+| `--full-history` | `--depth 1` 대신 전체 커밋 히스토리 클론 |
 
 ---
 
@@ -198,15 +218,17 @@ By changing this one file, all launcher scripts and demos will automatically use
 
 1. **Python 환경** — `setup_env.sh` 로 공용 `.venv` 를 만들고 `requirements.txt` 와 `dx_engine` 휠을 설치합니다.
 2. **OCR Web 환경** — `apps/paddle-ocr-web/build.sh` 로 Gradio UI·FastAPI OCR 서버 저장소를 clone 하고 전용 venv 를 구성합니다.
-3. **C++ 데모** — `apps/**/cpp/**/build.sh` 를 모두 찾아 순서대로 빌드하고, 마지막에 성공/실패 요약을 출력합니다.
+3. **DX AI Studio 확인** — `setup_ai_studio.sh` 로 `dx-all-suite` 존재 여부를 확인하고, 없으면 `~/dx-all-suite` 에 `main` 브랜치를 shallow clone 합니다.
+4. **C++ 데모** — `apps/**/cpp/**/build.sh` 를 모두 찾아 순서대로 빌드하고, 마지막에 성공/실패 요약을 출력합니다.
 
 | 옵션 | 설명 |
 |------|------|
 | `--clean` | 각 C++ 데모를 클린 빌드하고 OCR Web venv 도 새로 만듭니다 |
-| `--lang cpp` | C++ 데모만 빌드 (Python·OCR Web 환경 구성 생략) |
-| `--lang python` | Python·OCR Web 환경만 구성 (C++ 빌드 생략) |
+| `--lang cpp` | C++ 데모만 빌드 (Python·OCR Web·AI Studio 환경 구성 생략) |
+| `--lang python` | Python·OCR Web·AI Studio 환경만 구성 (C++ 빌드 생략) |
 | `--lang all` | 기본값. 둘 다 수행 |
 | `--no-ocr-web` | OCR Web 환경 구성만 건너뜁니다 |
+| `--no-ai-studio` | DX AI Studio(`dx-all-suite`) 자동 클론 단계를 건너뜁니다 |
 
 > **OCR Web 환경 구성은 오래 걸립니다.** 저장소 2개 clone + venv 2개 + `paddlepaddle` 설치라 네트워크 상태를 탑니다. 이미 구성돼 있으면 각 단계를 건너뛰므로 재실행은 빠릅니다. 실패하더라도 C++ 빌드는 계속 진행되고 마지막에 실패로 보고되며, `apps/paddle-ocr-web/python/build.sh` 로 따로 재시도할 수 있습니다. 이 데모가 필요 없다면 `--no-ocr-web` 을 쓰세요.
 

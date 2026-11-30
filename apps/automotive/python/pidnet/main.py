@@ -168,6 +168,13 @@ class PIDNetApp:
         blended = cv2.addWeighted(image, 0.5, color_mask, 0.5, 0)
         return blended
 
+    def dispose(self):
+        if self.is_dxnn and hasattr(self.session, "dispose"):
+            try:
+                self.session.dispose()
+            except Exception:
+                pass
+
 class InferWorker:
     def __init__(self, app_model, cap, target_w, target_h):
         self.app_model = app_model
@@ -175,13 +182,14 @@ class InferWorker:
         self.target_w = target_w
         self.target_h = target_h
         self.running = True
+        self._stopped = False
         self.latest_frame = None
         self.lock = threading.Lock()
         self.avg_fps = 0.0
         
         self.submit_queue = queue.Queue(maxsize=15)
-        self.submit_thread = threading.Thread(target=self._submit_loop)
-        self.wait_thread = threading.Thread(target=self._wait_loop)
+        self.submit_thread = threading.Thread(target=self._submit_loop, daemon=True)
+        self.wait_thread = threading.Thread(target=self._wait_loop, daemon=True)
         
     def start(self):
         self.submit_thread.start()
@@ -196,7 +204,12 @@ class InferWorker:
                 
             submit_info = self.app_model.submit(frame)
             start_time = time.time()
-            self.submit_queue.put((submit_info, start_time))
+            while self.running:
+                try:
+                    self.submit_queue.put((submit_info, start_time), timeout=0.1)
+                    break
+                except queue.Full:
+                    continue
             
     def _wait_loop(self):
         self.frame_count = 0
@@ -228,9 +241,18 @@ class InferWorker:
                 self.latest_frame = rgb
 
     def stop(self):
+        if self._stopped:
+            return
+        self._stopped = True
         self.running = False
-        self.submit_thread.join()
-        self.wait_thread.join()
+        while True:
+            try:
+                self.submit_queue.get_nowait()
+            except queue.Empty:
+                break
+        self.submit_thread.join(timeout=1.5)
+        self.wait_thread.join(timeout=1.5)
+        self.app_model.dispose()
 
 class DemoWindow(QMainWindow):
     def __init__(self, app_model, cap, full_screen):
@@ -265,6 +287,8 @@ class DemoWindow(QMainWindow):
             self.label.setPixmap(QPixmap.fromImage(qimg))
 
     def closeEvent(self, event):
+        self.hide()
+        self.timer.stop()
         self.worker.stop()
         event.accept()
 

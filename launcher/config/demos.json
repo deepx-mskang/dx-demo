@@ -490,7 +490,7 @@
             "zh": "打开助手",
             "zh-TW": "開啟助手"
           },
-          "run": "https://zh.deepx.rapidflare.ai/",
+          "run": "https://developer.deepx.ai/askdeepx/",
           "passLanguage": false
         }
       ]

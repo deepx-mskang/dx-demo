@@ -10,23 +10,78 @@
 #   NO_BROWSER=1 run_ai_studio.sh     no kiosk; open the printed URL yourself, Ctrl+C ends it
 set -uo pipefail
 
-STUDIO="${AI_STUDIO_DIR:-}"
-if [ -z "$STUDIO" ]; then
-  for _cand in "$HOME/dx-all-suite/dx-ai-studio" "$HOME/m1/dx-all-suite/dx-ai-studio"; do
-    if [ -x "$_cand/launcher.sh" ]; then
-      STUDIO="$_cand"
-      break
-    fi
-  done
-  STUDIO="${STUDIO:-$HOME/dx-all-suite/dx-ai-studio}"
-fi
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 LOG="${AI_STUDIO_LOG_DIR:-$HOME/logs/ai-studio}"
 PROFILE="${CHROME_PROFILE:-$HOME/.ai-studio-chrome}"
 BOOT_TIMEOUT_S="${AI_STUDIO_BOOT_TIMEOUT:-240}"
 mkdir -p "$LOG"
 
+resolve_studio() {
+  local cand
+  if [ -n "${AI_STUDIO_DIR:-}" ]; then
+    echo "$AI_STUDIO_DIR"
+    return 0
+  fi
+  for cand in \
+    "${DX_ALL_SUITE_DIR:+$DX_ALL_SUITE_DIR/dx-ai-studio}" \
+    "$HOME/dx-all-suite/dx-ai-studio" \
+    "$HOME/m1/dx-all-suite/dx-ai-studio"; do
+    [ -n "$cand" ] || continue
+    if [ -x "$cand/launcher.sh" ]; then
+      echo "$cand"
+      return 0
+    fi
+  done
+  echo "${DX_ALL_SUITE_DIR:-$HOME/dx-all-suite}/dx-ai-studio"
+}
+
+STUDIO="$(resolve_studio)"
+
+if [ ! -x "$STUDIO/launcher.sh" ]; then
+  SETUP_SCRIPT="$REPO_ROOT/setup_ai_studio.sh"
+  TARGET_SUITE="${DX_ALL_SUITE_DIR:-$HOME/dx-all-suite}"
+  if [ -z "${NO_BROWSER:-}" ] && [ -z "${AI_STUDIO_NO_PROMPT:-}" ] \
+     && [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] \
+     && command -v zenity >/dev/null 2>&1 \
+     && [ -x "$SETUP_SCRIPT" ]; then
+    if zenity --question \
+      --title="DX AI Studio Setup" \
+      --width=460 \
+      --ok-label="Download & Launch" \
+      --cancel-label="Cancel" \
+      --text="DX AI Studio (dx-all-suite) is not installed.\n\nDownload DEEPX dx-all-suite (${DX_ALL_SUITE_BRANCH:-main} branch, ~630 MB) to:\n${TARGET_SUITE}\n\nand launch DX AI Studio now?" 2>/dev/null; then
+      echo "[ai-studio] downloading dx-all-suite via $SETUP_SCRIPT (log: $LOG/setup.log)"
+      "$SETUP_SCRIPT" >"$LOG/setup.log" 2>&1 &
+      _setup_pid=$!
+      (
+        while kill -0 "$_setup_pid" 2>/dev/null; do
+          sleep 0.5
+        done
+      ) | zenity --progress --pulsate --auto-close --no-cancel \
+        --title="DX AI Studio Setup" \
+        --width=460 \
+        --text="Downloading DEEPX dx-all-suite (${DX_ALL_SUITE_BRANCH:-main} branch) to ${TARGET_SUITE}...\nLog: $LOG/setup.log" \
+        2>/dev/null || true
+      wait "$_setup_pid"
+      _setup_rc=$?
+      if [ "$_setup_rc" -ne 0 ]; then
+        zenity --error \
+          --title="DX AI Studio Setup Failed" \
+          --width=460 \
+          --text="Failed to download dx-all-suite.\nSee log: $LOG/setup.log\n\nYou can also run manually:\n${SETUP_SCRIPT}" \
+          2>/dev/null || true
+        tail -n 20 "$LOG/setup.log" >&2 || true
+        exit 1
+      fi
+      STUDIO="$(resolve_studio)"
+    fi
+  fi
+fi
+
 if [ ! -x "$STUDIO/launcher.sh" ]; then
   echo "[ai-studio] not found: $STUDIO/launcher.sh" >&2
+  echo "[ai-studio] Run '$REPO_ROOT/setup_ai_studio.sh' to clone DEEPX dx-all-suite (main branch)," >&2
+  echo "[ai-studio] or set AI_STUDIO_DIR=/path/to/dx-all-suite/dx-ai-studio." >&2
   exit 1
 fi
 

@@ -1138,13 +1138,13 @@ def main():
     running = [True]
 
     threads = [
-        threading.Thread(target=capture_loop, args=(args, cap, queues, running)),
-        threading.Thread(target=dispatch_loop, args=(args, queues, running)),
-        threading.Thread(target=hand_loop, args=(args, queues['hand'], results, running)),
-        threading.Thread(target=render_loop, args=(args, view, queues['render'], results, running))
+        threading.Thread(target=capture_loop, args=(args, cap, queues, running), daemon=True),
+        threading.Thread(target=dispatch_loop, args=(args, queues, running), daemon=True),
+        threading.Thread(target=hand_loop, args=(args, queues['hand'], results, running), daemon=True),
+        threading.Thread(target=render_loop, args=(args, view, queues['render'], results, running), daemon=True)
     ]
     if args.show_pose:
-        threads.append(threading.Thread(target=pose_loop, args=(args, queues['pose'], results, running)))
+        threads.append(threading.Thread(target=pose_loop, args=(args, queues['pose'], results, running), daemon=True))
 
     for t in threads:
         t.start()
@@ -1156,7 +1156,8 @@ def main():
         q.close()
         
     for t in threads:
-        t.join()
+        t.join(timeout=1.5)
+    cap.release()
         
     sys.exit(rc)
 
