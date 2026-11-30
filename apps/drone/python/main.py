@@ -42,6 +42,7 @@ INPUT_STD = np.array([0.229, 0.224, 0.225], dtype=np.float32)
 EXIT_BTN_WIDTH = 32
 EXIT_BTN_HEIGHT = 28
 EXIT_BTN_MARGIN = 14
+TEMPLATE_POPUP_DURATION_MS = 2500
 
 def sigmoid(x):
     return 1.0 / (1.0 + np.exp(-x))
@@ -53,6 +54,17 @@ def mat_to_qimage(bgr_img):
     h, w, ch = rgb.shape
     bytes_per_line = ch * w
     return QImage(rgb.data, w, h, bytes_per_line, QImage.Format_RGB888).copy()
+
+def template_tensor_to_qimage(tensor):
+    """Convert normalized NCHW (1, 3, H, W) template tensor back to RGB QImage."""
+    if tensor is None or tensor.ndim != 4 or tensor.shape[1] != 3:
+        return QImage()
+    unit = tensor[0] * INPUT_STD[:, None, None] + INPUT_MEAN[:, None, None]
+    rgb = np.ascontiguousarray(
+        np.clip(np.round(np.transpose(unit, (1, 2, 0)) * 255.0), 0, 255).astype(np.uint8)
+    )
+    h, w, ch = rgb.shape
+    return QImage(rgb.data, w, h, ch * w, QImage.Format_RGB888).copy()
 
 class MixFormerV2Tracker:
     def __init__(self, model_path, backend_name="onnx"):
@@ -88,12 +100,22 @@ class MixFormerV2Tracker:
         self.max_pred_score = -1.0
         self.low_confidence_frames = 0
         self.last_pred_score = -1.0
+        self.online_max_frame_id = 0
+        self.pending_template_preview = None
 
         self.template_tensor, _ = self.sample_target(image, self.state, TEMPLATE_FACTOR, TEMPLATE_SIZE)
         init_region = self._centered_target_rect_in_tensor(self.state, TEMPLATE_FACTOR, TEMPLATE_SIZE)
         self.initial_signature = self._tensor_region_signature(self.template_tensor, TEMPLATE_SIZE, init_region)
         self.online_template_tensor = self.template_tensor.copy()
         self.online_max_template_tensor = self.template_tensor.copy()
+        self.pending_template_preview = (
+            template_tensor_to_qimage(self.template_tensor), 0, -1.0
+        )
+
+    def take_template_preview(self):
+        preview = self.pending_template_preview
+        self.pending_template_preview = None
+        return preview
 
     def _current_search_factor(self):
         expanded = SEARCH_FACTOR + RECOVERY_SEARCH_STEP * float(self.low_confidence_frames)
@@ -310,9 +332,15 @@ class MixFormerV2Tracker:
             if pred_score > TEMPLATE_UPDATE_THRESHOLD and pred_score > self.max_pred_score:
                 self.online_max_template_tensor, _ = self.sample_target(image, self.state, TEMPLATE_FACTOR, TEMPLATE_SIZE)
                 self.max_pred_score = pred_score
+                self.online_max_frame_id = self.frame_id
 
         if self.frame_id > 0 and self.frame_id % DEFAULT_UPDATE_INTERVAL == 0:
             self.online_template_tensor = self.online_max_template_tensor.copy()
+            self.pending_template_preview = (
+                template_tensor_to_qimage(self.online_template_tensor),
+                self.online_max_frame_id,
+                self.max_pred_score,
+            )
             self.max_pred_score = -1.0
             self.online_max_template_tensor = self.template_tensor.copy()
 
@@ -402,9 +430,16 @@ class TrackingWindow(QWidget):
         self.latest_bbox = None
         self.latest_score = -1.0
         self.selection_too_small = False
+        self.template_popup_visible = False
+        self.template_popup_image = QImage()
+        self.template_popup_desc = ""
         self.display_fps = 0.0
         self.last_frame_time = time.time()
         self.status_text = ""
+
+        self.template_popup_timer = QTimer(self)
+        self.template_popup_timer.setSingleShot(True)
+        self.template_popup_timer.timeout.connect(self._hide_template_popup)
         
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.process_next_frame)
@@ -437,6 +472,7 @@ class TrackingWindow(QWidget):
         self.draw_selection_overlay(painter, image_rect)
         self.draw_hud(painter, image_rect)
         self.draw_selection_banner(painter, image_rect)
+        self.draw_template_popup(painter)
         self.draw_exit_button(painter)
 
     def mousePressEvent(self, event):
@@ -494,12 +530,81 @@ class TrackingWindow(QWidget):
     def closeEvent(self, event):
         self.hide()
         self.timer.stop()
+        self.template_popup_timer.stop()
         if self.cap is not None:
             self.cap.release()
             self.cap = None
         if self.tracker is not None:
             self.tracker.dispose()
         event.accept()
+
+    def _hide_template_popup(self):
+        self.template_popup_visible = False
+        self.update()
+
+    def _show_template_preview(self, preview):
+        if not preview:
+            return
+        img, frame_idx, score = preview
+        if img is None or img.isNull():
+            return
+        score_str = f"{score:.3f}" if (score >= 0.0 and math.isfinite(score)) else "-"
+        self.template_popup_image = img
+        self.template_popup_desc = f"Frame {max(0, int(frame_idx))} | Score {score_str}"
+        self.template_popup_visible = True
+        self.template_popup_timer.start(TEMPLATE_POPUP_DURATION_MS)
+        self.update()
+
+    def draw_template_popup(self, painter):
+        if not self.template_popup_visible or self.template_popup_image.isNull():
+            return
+        from PyQt5.QtCore import QSizeF
+        painter.save()
+        painter.setRenderHint(QPainter.Antialiasing, True)
+        painter.setRenderHint(QPainter.SmoothPixmapTransform, True)
+
+        popup_w = int(np.clip(self.width() // 6, 200, 280))
+        popup_h = popup_w + 54
+        margin = 24
+        panel = QRectF(
+            self.width() - popup_w - margin,
+            self.height() - popup_h - margin,
+            popup_w,
+            popup_h,
+        )
+
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(QColor(0, 0, 0, 120))
+        painter.drawRoundedRect(panel.translated(0.0, 5.0), 14.0, 14.0)
+        painter.setPen(QPen(QColor(59, 224, 154, 210), 1.5))
+        painter.setBrush(QColor(13, 17, 20, 225))
+        painter.drawRoundedRect(panel, 14.0, 14.0)
+
+        font = painter.font()
+        font.setPixelSize(12)
+        font.setBold(True)
+        painter.setFont(font)
+        painter.setPen(QColor(230, 230, 230))
+        painter.drawText(
+            panel.adjusted(10, 8, -10, -popup_w - 8),
+            Qt.AlignCenter | Qt.TextWordWrap,
+            self.template_popup_desc,
+        )
+
+        img_area = panel.adjusted(12, 42, -12, -12)
+        img_sz = QSizeF(self.template_popup_image.size())
+        img_sz.scale(img_area.size(), Qt.KeepAspectRatio)
+        target_rect = QRectF(
+            img_area.center().x() - img_sz.width() * 0.5,
+            img_area.center().y() - img_sz.height() * 0.5,
+            img_sz.width(),
+            img_sz.height(),
+        )
+        painter.setPen(QPen(QColor(255, 255, 255, 45), 1.0))
+        painter.setBrush(Qt.NoBrush)
+        painter.drawRoundedRect(target_rect.adjusted(-1, -1, 1, 1), 5.0, 5.0)
+        painter.drawImage(target_rect, self.template_popup_image)
+        painter.restore()
 
     def exit_button_rect(self):
         x = max(0, self.width() - EXIT_BTN_WIDTH - EXIT_BTN_MARGIN)
@@ -704,6 +809,8 @@ class TrackingWindow(QWidget):
         self.selection_too_small = False
         if self.tracker:
             self.tracker.init(self.current_frame, self.selected_roi)
+            self._show_template_preview(self.tracker.take_template_preview())
+            self._show_template_preview(self.tracker.take_template_preview())
         self.latest_bbox = self.selected_roi
         self.latest_score = -1.0
         self.mode = "Tracking"
@@ -735,6 +842,9 @@ class TrackingWindow(QWidget):
             if self.tracker:
                 self.latest_bbox = self.tracker.update(frame)
                 self.latest_score = getattr(self.tracker, "last_pred_score", -1.0)
+                preview = self.tracker.take_template_preview()
+                if preview is not None:
+                    self._show_template_preview(preview)
             self.current_frame = frame
             
             # Fast cv2 resizing for rendering
@@ -776,6 +886,7 @@ class TrackingWindow(QWidget):
         self.frame_image = mat_to_qimage(self.current_frame)
         if self.tracker:
             self.tracker.init(self.current_frame, self.selected_roi)
+            self._show_template_preview(self.tracker.take_template_preview())
         self.latest_bbox = self.selected_roi
         self.display_fps = 0.0
         self.last_frame_time = time.time()
