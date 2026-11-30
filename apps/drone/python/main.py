@@ -24,8 +24,11 @@ TEMPLATE_FACTOR = 2.0
 SEARCH_FACTOR = 4.5
 DEFAULT_UPDATE_INTERVAL = 200
 TEMPLATE_UPDATE_THRESHOLD = 0.5
+TRACK_LOW_SCORE = 0.25
 MAX_SCORE_DECAY = 1.0
 CLIP_MARGIN = 10.0
+INPUT_MEAN = np.array([0.485, 0.456, 0.406], dtype=np.float32)
+INPUT_STD = np.array([0.229, 0.224, 0.225], dtype=np.float32)
 EXIT_BTN_WIDTH = 32
 EXIT_BTN_HEIGHT = 28
 EXIT_BTN_MARGIN = 14
@@ -85,7 +88,7 @@ class MixFormerV2Tracker:
         inputs = self.prepare_inputs(search_tensor)
         
         if self.is_dxnn:
-            job_id = self.session.run_async([inputs])
+            job_id = self.session.run_async(inputs)
             outputs = self.session.wait(job_id)
         else:
             outputs = self.session.run(self.output_names, inputs)
@@ -96,12 +99,24 @@ class MixFormerV2Tracker:
             
         pred_score = self.find_pred_score(outputs)
         
-        pred_box = pred_box * SEARCH_SIZE / resize_factor
-        self.state = self.clip_box(self.map_box_back(pred_box, resize_factor), image.shape[0], image.shape[1], CLIP_MARGIN)
+        valid_box = bool(np.all(np.isfinite(pred_box)) and pred_box[2] > 0.0 and pred_box[3] > 0.0)
+        if valid_box and (pred_score < 0.0 or pred_score >= TRACK_LOW_SCORE):
+            pred_box = pred_box * SEARCH_SIZE / resize_factor
+            self.state = self.clip_box(
+                self.map_box_back(pred_box, resize_factor),
+                image.shape[0], image.shape[1], CLIP_MARGIN
+            )
+            self.update_online_template(image, pred_score)
         
-        self.update_online_template(image, pred_score)
-        
-        return (int(self.state[0]), int(self.state[1]), int(self.state[2]), int(self.state[3]))
+        return (int(round(self.state[0])), int(round(self.state[1])),
+                int(round(self.state[2])), int(round(self.state[3])))
+
+    def dispose(self):
+        if self.is_dxnn and hasattr(self.session, "dispose"):
+            try:
+                self.session.dispose()
+            except Exception:
+                pass
 
     def sample_target(self, image, target_box, search_area_factor, output_size):
         x, y, w, h = target_box
@@ -140,14 +155,13 @@ class MixFormerV2Tracker:
         
         resized = cv2.resize(padded, (output_size, output_size))
         resized = cv2.cvtColor(resized, cv2.COLOR_BGR2RGB).astype(np.float32) / 255.0
-        
-        # Build CHW flat tensor exactly like C++ does:
-        # tensor[c * plane_size + y * output_size + x] = row[x][c]
-        plane_size = output_size * output_size
-        tensor = np.empty(3 * plane_size, dtype=np.float32)
-        for c in range(3):
-            tensor[c * plane_size : (c + 1) * plane_size] = resized[:, :, c].flatten()
-        
+        # Match MixFormerV2 / C++ ImageNet normalization: (RGB/255 - mean) / std
+        resized = (resized - INPUT_MEAN) / INPUT_STD
+
+        # Build contiguous NCHW (1, 3, H, W) tensor matching C++ CHW layout
+        tensor = np.ascontiguousarray(
+            np.transpose(resized, (2, 0, 1))[None, ...], dtype=np.float32
+        )
         return tensor, float(output_size) / crop_size
 
     def map_box_back(self, pred_box, resize_factor):
@@ -186,44 +200,27 @@ class MixFormerV2Tracker:
             self.online_max_template_tensor = self.template_tensor.copy()
 
     def prepare_inputs(self, search_tensor):
-        if self.is_dxnn:
-            # dx_engine Python binding expects a single contiguous flat buffer
-            # where all inputs are concatenated in the expected physical order:
-            # [template, online_template, search]
-            concat_tensor = np.concatenate([
-                self.template_tensor,
-                self.online_template_tensor,
-                search_tensor
-            ])
-            return np.ascontiguousarray(concat_tensor, dtype=np.float32)
-
-        inputs = {}
+        ordered = []
         for i, name in enumerate(self.input_names):
             lower = name.lower()
             if "online" in lower:
                 data = self.online_template_tensor
-                shape = (1, 3, TEMPLATE_SIZE, TEMPLATE_SIZE)
             elif "search" in lower:
                 data = search_tensor
-                shape = (1, 3, SEARCH_SIZE, SEARCH_SIZE)
             elif "template" in lower:
                 data = self.template_tensor
-                shape = (1, 3, TEMPLATE_SIZE, TEMPLATE_SIZE)
+            elif i == 0:
+                data = self.template_tensor
+            elif i == 1:
+                data = self.online_template_tensor
             else:
-                if i == 0:
-                    data = self.template_tensor
-                    shape = (1, 3, TEMPLATE_SIZE, TEMPLATE_SIZE)
-                elif i == 1:
-                    data = self.online_template_tensor
-                    shape = (1, 3, TEMPLATE_SIZE, TEMPLATE_SIZE)
-                else:
-                    data = search_tensor
-                    shape = (1, 3, SEARCH_SIZE, SEARCH_SIZE)
+                data = search_tensor
+            ordered.append((name, data))
 
-            # ONNX runtime expects 4D (N, C, H, W) shaped tensor
-            inputs[name] = data.reshape(shape).astype(np.float32)
-                
-        return inputs
+        if self.is_dxnn:
+            return [data for _, data in ordered]
+
+        return {name: data for name, data in ordered}
 
     def find_pred_box(self, outputs):
         for out in outputs:
@@ -324,7 +321,7 @@ class TrackingWindow(QWidget):
 
     def mousePressEvent(self, event):
         if self.args.exit_btn and event.button() == Qt.LeftButton and self.exit_button_rect().contains(event.pos()):
-            QApplication.quit()
+            self.close()
             return
             
         if self.mode != "Selecting" or event.button() != Qt.LeftButton:
@@ -360,7 +357,7 @@ class TrackingWindow(QWidget):
 
     def keyPressEvent(self, event):
         if event.key() in (Qt.Key_Escape, Qt.Key_Q):
-            QApplication.quit()
+            self.close()
             return
         if event.key() == Qt.Key_F:
             if self.isFullScreen(): self.showNormal()
@@ -373,6 +370,16 @@ class TrackingWindow(QWidget):
             self.update()
             return
         super().keyPressEvent(event)
+
+    def closeEvent(self, event):
+        self.hide()
+        self.timer.stop()
+        if self.cap is not None:
+            self.cap.release()
+            self.cap = None
+        if self.tracker is not None:
+            self.tracker.dispose()
+        event.accept()
 
     def exit_button_rect(self):
         x = max(0, self.width() - EXIT_BTN_WIDTH - EXIT_BTN_MARGIN)
@@ -395,11 +402,17 @@ class TrackingWindow(QWidget):
         painter.drawText(rect, Qt.AlignCenter, "X")
         painter.restore()
 
+    def _source_size(self):
+        if self.current_frame is not None and self.current_frame.size > 0:
+            return float(self.current_frame.shape[1]), float(self.current_frame.shape[0])
+        return float(self.frame_image.width()), float(self.frame_image.height())
+
     def image_draw_rect(self):
-        target_size = self.frame_image.size()
+        from PyQt5.QtCore import QSize, QSizeF
+        src_w, src_h = self._source_size()
+        target_size = QSize(int(src_w), int(src_h))
         target_size.scale(self.size(), Qt.KeepAspectRatio)
         tl = QPointF((self.width() - target_size.width()) * 0.5, (self.height() - target_size.height()) * 0.5)
-        from PyQt5.QtCore import QSizeF
         return QRectF(tl, QSizeF(target_size))
 
     def widget_to_image(self, widget_point):
@@ -410,16 +423,18 @@ class TrackingWindow(QWidget):
 
     def widget_to_image_clamped(self, widget_point):
         rect = self.image_draw_rect()
+        src_w, src_h = self._source_size()
         x = np.clip(widget_point.x(), rect.left(), rect.right())
         y = np.clip(widget_point.y(), rect.top(), rect.bottom())
-        sx = self.frame_image.width() / rect.width()
-        sy = self.frame_image.height() / rect.height()
+        sx = src_w / rect.width()
+        sy = src_h / rect.height()
         return (x - rect.left()) * sx, (y - rect.top()) * sy
 
     def image_to_widget_rect(self, img_rect, draw_rect):
         x, y, w, h = img_rect
-        sx = draw_rect.width() / self.frame_image.width()
-        sy = draw_rect.height() / self.frame_image.height()
+        src_w, src_h = self._source_size()
+        sx = draw_rect.width() / src_w
+        sy = draw_rect.height() / src_h
         return QRectF(draw_rect.left() + x * sx, draw_rect.top() + y * sy, w * sx, h * sy)
 
     def normalized_rect(self, pt1, pt2):
