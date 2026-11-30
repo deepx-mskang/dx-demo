@@ -422,30 +422,51 @@ def render_right_text_canvas(
     return canvas
 
 
-class DocTRWorker(threading.Thread):
-    def __init__(self, args: argparse.Namespace, pipeline: DocTRPipeline, out_queue: "queue.Queue") -> None:
+class CameraWorker(threading.Thread):
+    """Captures camera/video frames continuously at full FPS (matching C++ CameraThread)."""
+
+    def __init__(self, args: argparse.Namespace) -> None:
         super().__init__(daemon=True)
         self.args = args
-        self.pipeline = pipeline
-        self.out_queue = out_queue
         self.stop_event = threading.Event()
         self.paused = threading.Event()
         self.sharpness_enabled = bool(args.enable_sharpness)
+
+        self._frame_lock = threading.Lock()
+        self._latest_frame: np.ndarray | None = None
+        self._latest_frame_id = 0
+        self._ocr_event = threading.Event()
+
         self._focus_lock = threading.Lock()
         self._pending_focus: int | None = None
+        self.focus_ready = False
         self.focus_supported = False
-        self.initial_focus = 50
+        self.initial_focus = 0
 
     def set_focus(self, value: int) -> None:
         with self._focus_lock:
-            self._pending_focus = int(value)
+            self._pending_focus = int(np.clip(value, 0, 100))
+
+    def get_latest_frame(self, last_seen_id: int) -> tuple[int, np.ndarray | None]:
+        with self._frame_lock:
+            if self._latest_frame is None or self._latest_frame_id == last_seen_id:
+                return last_seen_id, None
+            return self._latest_frame_id, self._latest_frame
+
+    def wait_next_ocr_frame(self, last_seen_id: int, timeout: float = 0.05) -> tuple[int, np.ndarray | None]:
+        self._ocr_event.wait(timeout=timeout)
+        self._ocr_event.clear()
+        return self.get_latest_frame(last_seen_id)
 
     def run(self) -> None:
         if self.args.video:
             cap = cv2.VideoCapture(self.args.video)
             is_camera = False
+            cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
         else:
-            cap = cv2.VideoCapture(self.args.camera)
+            cap = cv2.VideoCapture(self.args.camera, cv2.CAP_V4L2)
+            if not cap.isOpened():
+                cap = cv2.VideoCapture(self.args.camera)
             is_camera = True
             if self.args.resolution and "x" in self.args.resolution.lower():
                 w_s, h_s = self.args.resolution.lower().split("x", 1)
@@ -455,20 +476,21 @@ class DocTRWorker(threading.Thread):
             if self.args.fps > 0:
                 cap.set(cv2.CAP_PROP_FPS, self.args.fps)
             try:
-                cap.set(cv2.CAP_PROP_AUTOFOCUS, 0)
-                cur = cap.get(cv2.CAP_PROP_FOCUS)
-                if cur is not None and cur >= 0:
-                    self.focus_supported = True
-                    self.initial_focus = int(np.clip(cur, 0, 100))
+                cap.set(cv2.CAP_PROP_AUTOFOCUS, 0.0)
+                raw_focus = cap.get(cv2.CAP_PROP_FOCUS)
+                ui_focus = int(raw_focus / 10.0) if raw_focus is not None else -1
+                self.focus_supported = ui_focus >= 0
+                self.initial_focus = int(np.clip(ui_focus, 0, 100)) if self.focus_supported else 0
             except Exception:
-                pass
+                self.focus_supported = False
+                self.initial_focus = 0
+            self.focus_ready = True
 
         if not cap.isOpened():
             src = self.args.video if self.args.video else f"camera {self.args.camera}"
             print(f"[doctr-py] Failed to open {src}", file=sys.stderr)
             return
 
-        frames = 0
         try:
             while not self.stop_event.is_set():
                 if is_camera:
@@ -477,12 +499,12 @@ class DocTRWorker(threading.Thread):
                         self._pending_focus = None
                     if pf is not None:
                         try:
-                            cap.set(cv2.CAP_PROP_FOCUS, float(pf))
+                            cap.set(cv2.CAP_PROP_FOCUS, float(pf) * 10.0)
                         except Exception:
                             pass
 
                 if self.paused.is_set():
-                    time.sleep(0.03)
+                    time.sleep(0.01)
                     continue
 
                 ret, raw = cap.read()
@@ -490,30 +512,71 @@ class DocTRWorker(threading.Thread):
                     if not is_camera:
                         cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
                         continue
-                    time.sleep(0.01)
+                    time.sleep(0.005)
                     continue
 
                 frame = center_square_crop(raw)
                 if self.sharpness_enabled:
                     frame = apply_unsharp_mask(frame)
 
-                items, e2e_ms = self.pipeline.run(frame)
-                frames += 1
-                if frames == 1:
-                    notify_launcher_ready()
-                if self.out_queue.full():
-                    try:
-                        self.out_queue.get_nowait()
-                    except queue.Empty:
-                        pass
-                self.out_queue.put((frame, items, e2e_ms))
+                with self._frame_lock:
+                    self._latest_frame = frame
+                    self._latest_frame_id += 1
+                self._ocr_event.set()
+
+                if not is_camera:
+                    time.sleep(0.08)
         finally:
             if is_camera:
                 try:
-                    cap.set(cv2.CAP_PROP_AUTOFOCUS, 1)
+                    cap.set(cv2.CAP_PROP_AUTOFOCUS, 1.0)
                 except Exception:
                     pass
             cap.release()
+
+
+class OcrWorker(threading.Thread):
+    """Runs docTR NPU OCR asynchronously on the latest frame (matching C++ OcrProcessThread)."""
+
+    def __init__(self, pipeline: DocTRPipeline, camera_worker: CameraWorker) -> None:
+        super().__init__(daemon=True)
+        self.pipeline = pipeline
+        self.camera_worker = camera_worker
+        self.stop_event = threading.Event()
+        self.paused = threading.Event()
+
+        self._res_lock = threading.Lock()
+        self._res_id = 0
+        self._res_shape: tuple[int, int] = (1024, 1024)
+        self._res_items: list[tuple[np.ndarray, str, float]] = []
+        self._res_e2e_ms = 0.0
+
+    def get_latest_result(self, last_seen_id: int) -> tuple[int, tuple[int, int], list[tuple[np.ndarray, str, float]], float] | None:
+        with self._res_lock:
+            if self._res_id == last_seen_id:
+                return None
+            return self._res_id, self._res_shape, self._res_items, self._res_e2e_ms
+
+    def run(self) -> None:
+        last_frame_id = 0
+        ready_sent = False
+        while not self.stop_event.is_set():
+            if self.paused.is_set():
+                time.sleep(0.02)
+                continue
+            fid, frame = self.camera_worker.wait_next_ocr_frame(last_frame_id, timeout=0.05)
+            if frame is None:
+                continue
+            last_frame_id = fid
+            items, e2e_ms = self.pipeline.run(frame)
+            if not ready_sent:
+                ready_sent = True
+                notify_launcher_ready()
+            with self._res_lock:
+                self._res_shape = frame.shape[:2]
+                self._res_items = items
+                self._res_e2e_ms = e2e_ms
+                self._res_id += 1
 
 
 def _load_ocr_font_family(here: Path) -> str:
@@ -555,22 +618,26 @@ class DocTRWindow(QWidget):
         self._font_family = _load_ocr_font_family(self._here)
         self._ui_scale = 1.0
         self._last_frame: np.ndarray | None = None
+        self._last_frame_id = 0
+        self._last_ocr_id = 0
         self._last_items: list[tuple[np.ndarray, str, float]] = []
         self._focus_initialized = False
 
         self.setWindowTitle("DX-M1 Live OCR Demo")
+        self.setAttribute(Qt.WA_StyledBackground, True)
         self.setStyleSheet(f"background-color: {K_BG}; color: {K_TEXT};")
 
-        self._queue: "queue.Queue" = queue.Queue(maxsize=2)
-        self._worker = DocTRWorker(args, pipeline, self._queue)
+        self._camera_worker = CameraWorker(args)
+        self._ocr_worker = OcrWorker(pipeline, self._camera_worker)
 
         self._init_ui()
         self._apply_ui_scale(1.0)
 
         self._timer = QTimer(self)
         self._timer.timeout.connect(self._refresh)
-        self._timer.start(30)
-        self._worker.start()
+        self._timer.start(16)
+        self._camera_worker.start()
+        self._ocr_worker.start()
 
     def _init_ui(self) -> None:
         root_layout = QGridLayout(self)
@@ -667,7 +734,7 @@ class DocTRWindow(QWidget):
         self._focus_slider = QSlider(Qt.Horizontal)
         self._focus_slider.setRange(0, 100)
         self._focus_slider.setEnabled(False)
-        self._focus_slider.valueChanged.connect(self._worker.set_focus)
+        self._focus_slider.valueChanged.connect(self._camera_worker.set_focus)
         self._focus_layout.addWidget(self._focus_label)
         self._focus_layout.addWidget(self._focus_slider, 1)
         self._controls_layout.addWidget(self._focus_row)
@@ -806,38 +873,46 @@ class DocTRWindow(QWidget):
             self._apply_ui_scale(scale)
 
     def _on_sharpness_toggled(self, checked: bool) -> None:
-        self._worker.sharpness_enabled = checked
+        self._camera_worker.sharpness_enabled = checked
 
     def _on_pause_clicked(self) -> None:
-        if self._worker.paused.is_set():
-            self._worker.paused.clear()
+        if self._camera_worker.paused.is_set():
+            self._camera_worker.paused.clear()
+            self._ocr_worker.paused.clear()
             self._pause_btn.setText("Pause")
         else:
-            self._worker.paused.set()
+            self._camera_worker.paused.set()
+            self._ocr_worker.paused.set()
             self._pause_btn.setText("Resume")
 
     def _refresh(self) -> None:
-        if not self._focus_initialized and self._worker.focus_supported:
+        if not self._focus_initialized and self._camera_worker.focus_ready:
             self._focus_initialized = True
             self._focus_slider.blockSignals(True)
-            self._focus_slider.setValue(self._worker.initial_focus)
+            self._focus_slider.setValue(self._camera_worker.initial_focus)
             self._focus_slider.blockSignals(False)
-            self._focus_slider.setEnabled(True)
+            self._focus_slider.setEnabled(self._camera_worker.focus_supported and not bool(self._args.video))
 
-        try:
-            frame, items, e2e_ms = self._queue.get_nowait()
-        except queue.Empty:
-            return
-        self._last_frame = frame
-        self._last_items = items
+        ocr_res = self._ocr_worker.get_latest_result(self._last_ocr_id)
+        if ocr_res is not None:
+            self._last_ocr_id, src_shape, items, e2e_ms = ocr_res
+            self._last_items = items
+            right_side = max(64, self._right_label.contentsRect().width())
+            right_img = render_right_text_canvas(src_shape, items, right_side, self._font_family)
+            self._right_label.setPixmap(QPixmap.fromImage(right_img))
+            self._e2e_value.setText(f"{1000.0 / max(1e-6, e2e_ms):.2f}" if e2e_ms > 0.0 else "--")
 
-        left_side = max(64, self._left_label.contentsRect().width())
-        right_side = max(64, self._right_label.contentsRect().width())
-        left_img = render_left_overlay(frame, items, left_side)
-        right_img = render_right_text_canvas(frame.shape[:2], items, right_side, self._font_family)
-        self._left_label.setPixmap(QPixmap.fromImage(left_img))
-        self._right_label.setPixmap(QPixmap.fromImage(right_img))
-        self._e2e_value.setText(f"{1000.0 / max(1e-6, e2e_ms):.2f}" if e2e_ms > 0.0 else "--")
+        fid, frame = self._camera_worker.get_latest_frame(self._last_frame_id)
+        if frame is not None:
+            self._last_frame_id = fid
+            self._last_frame = frame
+            left_side = max(64, self._left_label.contentsRect().width())
+            left_img = render_left_overlay(frame, self._last_items, left_side)
+            self._left_label.setPixmap(QPixmap.fromImage(left_img))
+        elif ocr_res is not None and self._last_frame is not None:
+            left_side = max(64, self._left_label.contentsRect().width())
+            left_img = render_left_overlay(self._last_frame, self._last_items, left_side)
+            self._left_label.setPixmap(QPixmap.fromImage(left_img))
 
     def keyPressEvent(self, event) -> None:  # type: ignore[override]
         if event.key() in (Qt.Key_Escape, Qt.Key_Q):
@@ -857,10 +932,19 @@ class DocTRWindow(QWidget):
     def closeEvent(self, event) -> None:  # type: ignore[override]
         self.hide()
         self._timer.stop()
-        self._worker.stop_event.set()
-        self._worker.join(timeout=2.0)
-        self._worker.pipeline.dispose()
+        self._camera_worker.stop_event.set()
+        self._ocr_worker.stop_event.set()
+        self._camera_worker.join(timeout=1.5)
+        self._ocr_worker.join(timeout=1.5)
+        self._pipeline.dispose()
         super().closeEvent(event)
+
+
+def _app_stylesheet() -> str:
+    return (
+        f"QWidget {{ background-color: {K_BG}; color: {K_TEXT}; }}\n"
+        f"QLabel {{ color: {K_TEXT}; }}\n"
+    )
 
 
 def main() -> int:
@@ -881,6 +965,7 @@ def main() -> int:
 
     pipeline = DocTRPipeline(Path(args.model_dir), Path(args.config), args.pipeline)
     app = QApplication(sys.argv)
+    app.setStyleSheet(_app_stylesheet())
     win = DocTRWindow(args, pipeline)
     if args.windowed:
         win.resize(1600, 900)
