@@ -296,6 +296,17 @@ class DemoWindow(QMainWindow):
         if event.key() == Qt.Key_Escape or event.key() == Qt.Key_Q:
             self.close()
 
+def _notify_launcher_ready():
+    import os
+    path = os.environ.get("DX_LAUNCHER_READY_FILE")
+    if not path:
+        return
+    try:
+        with open(path, "w") as f:
+            f.write("ready\n")
+    except OSError:
+        pass
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--model", type=str, required=True)
@@ -319,6 +330,7 @@ def main():
         
     app = QApplication(sys.argv)
     window = DemoWindow(app_model, cap, args.full_screen)
+    _notify_launcher_ready()
     app.exec_()
     cap.release()
 

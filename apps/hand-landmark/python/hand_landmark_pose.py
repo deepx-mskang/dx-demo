@@ -1079,6 +1079,17 @@ def render_loop(options, view, render_queue, results, running):
         keep_from = packet.id - 90 if packet.id > 90 else 0
         results.prune_before(keep_from)
 
+def _notify_launcher_ready():
+    import os
+    path = os.environ.get("DX_LAUNCHER_READY_FILE")
+    if not path:
+        return
+    try:
+        with open(path, "w") as f:
+            f.write("ready\n")
+    except OSError:
+        pass
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--palm-model', default=DEFAULT_PALM_MODEL)
@@ -1149,6 +1160,7 @@ def main():
     for t in threads:
         t.start()
 
+    _notify_launcher_ready()
     rc = app.exec_()
     running[0] = False
     
