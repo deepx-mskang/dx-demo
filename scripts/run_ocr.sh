@@ -30,7 +30,7 @@ if [ "$DX_BACKEND" == "python" ]; then
         fi
         
         if [ -f "./demo-ocr.py" ]; then
-            source "${ROOT_DIR}"/.venv/bin/activate && exec python ./demo-ocr.py --width 1280 --height 720 --fps 10 --enable-sharpness --camera "${DX_CAMERA_IDX:-0}"
+            source "${ROOT_DIR}"/.venv/bin/activate && exec python ./demo-ocr.py --width 1280 --height 720 --fps 10 --exit-btn --enable-sharpness --camera "${DX_CAMERA_IDX:-0}"
         else
             echo "Error: demo-ocr.py not found in $(pwd)"
             read -t 3 -p "Press enter to exit..." || true
