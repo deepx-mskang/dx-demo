@@ -810,7 +810,6 @@ class TrackingWindow(QWidget):
         if self.tracker:
             self.tracker.init(self.current_frame, self.selected_roi)
             self._show_template_preview(self.tracker.take_template_preview())
-            self._show_template_preview(self.tracker.take_template_preview())
         self.latest_bbox = self.selected_roi
         self.latest_score = -1.0
         self.mode = "Tracking"
