@@ -1,0 +1,15 @@
+{
+  "manifest_version": 3,
+  "name": "DX AI Studio kiosk keys",
+  "version": "1.0",
+  "description": "Kiosk quit keys for the DEEPX launcher: Q or ESC closes the browser.",
+  "background": { "service_worker": "background.js" },
+  "content_scripts": [
+    {
+      "matches": ["http://localhost/*", "http://127.0.0.1/*"],
+      "js": ["content.js"],
+      "all_frames": true,
+      "run_at": "document_start"
+    }
+  ]
+}

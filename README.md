@@ -121,7 +121,7 @@ cmake .. -DCMAKE_BUILD_TYPE=Release \
 
 ## 데모 에셋
 
-`.dxnn` 모델과 테스트 비디오는 용량이 커서 git에 포함되지 않습니다. 저장소 루트에서 `setup_assets.sh`를 실행하면 [demo_assets.tar.gz](https://cs.deepx.ai/_deepx_fae_archive/demo_application/demo_assets.tar.gz)를 내려받아 `workspace/`에 압축을 풉니다.
+`.dxnn` 모델과 테스트 비디오는 용량이 커서 git에 포함되지 않습니다. 저장소 루트에서 `setup_assets.sh`를 실행하면 [demo_assets_v2.tar.gz](https://cs.deepx.ai/_deepx_fae_archive/demo_application/demo_assets_v2.tar.gz)를 내려받아 `workspace/`에 압축을 풉니다. 기존 버전의 `workspace/`가 있는 경우에도 `workspace/.assets_version`을 비교해 자동으로 `v2`로 업데이트합니다.
 
 ```bash
 ./setup_assets.sh

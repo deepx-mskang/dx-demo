@@ -133,6 +133,8 @@ apps/model-zoo/browser-profile/
 *.dxnn
 *.tar.gz
 *.mp4
+!apps/ai-codes/media/*.mp4
+!apps/ai-codes/apps/*/sample/*.mp4
 *.mov
 *.bin
 

@@ -45,6 +45,7 @@ if(ONNXRUNTIME_INCLUDE_DIR AND ONNXRUNTIME_LIB AND Qt5Widgets_FOUND)
     )
 
     target_include_directories(drone_mixformer PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/../../../assets/brand
         ${OpenCV_INCLUDE_DIRS}
         ${ONNXRUNTIME_INCLUDE_DIR}
     )

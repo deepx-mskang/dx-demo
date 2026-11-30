@@ -1,0 +1,22 @@
+{
+  "detection_models": {
+    "fast_tiny": "detection/fast_tiny_b1_1024x1024/fast_tiny_b1_1024x1024.dxnn",
+    "db_resnet34": "detection/db_resnet34_b1_1024x1024/db_resnet34_b1_1024x1024.dxnn",
+    "db_resnet50": "detection/db_resnet50_b1_1024x1024/db_resnet50_b1_1024x1024.dxnn",
+    "db_mobilenet_v3_large": "detection/db_mobilenet_v3_large_b1_1024x1024/db_mobilenet_v3_large_b1_1024x1024.dxnn"
+  },
+  "recognition_root": "recognition",
+  "recognition_widths": [64, 128, 192, 256, 384, 512],
+  "pipelines": {
+    "pipeline_1": ["fast_tiny", "crnn_mobilenet_v3_small"],
+    "pipeline_2": ["fast_tiny", "crnn_mobilenet_v3_large"],
+    "pipeline_3": ["fast_tiny", "crnn_vgg16_bn"],
+    "pipeline_4": ["db_resnet34", "crnn_mobilenet_v3_small"],
+    "pipeline_5": ["db_resnet34", "crnn_mobilenet_v3_large"],
+    "pipeline_6": ["db_resnet34", "crnn_vgg16_bn"],
+    "pipeline_7": ["db_mobilenet_v3_large", "crnn_mobilenet_v3_small"],
+    "pipeline_8": ["db_mobilenet_v3_large", "crnn_mobilenet_v3_large"],
+    "pipeline_9": ["db_mobilenet_v3_large", "crnn_vgg16_bn"],
+    "pipeline_10": ["db_resnet50", "crnn_vgg16_bn"]
+  }
+}

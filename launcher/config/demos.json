@@ -1,0 +1,544 @@
+{
+  "schema": 1,
+  "grid": { "columns": 5, "rows": 3 },
+  "roots": {
+    "DX_DEMOS": ".."
+  },
+  "stopAll": "${DX_DEMOS}/scripts/kill_all.sh",
+  "items": [
+    {
+      "id": "yolo26",
+      "slot": 1,
+      "category": "vision",
+      "image": "assets/demo-yolo26.png",
+      "title": {
+        "en": "YOLO26-S (OD / Pose / Seg / Depth)",
+        "ko": "YOLO26-S (객체 탐지 / 자세 / 분할 / 깊이)",
+        "ja": "YOLO26-S (物体検出 / ポーズ / 分割 / 深度)",
+        "zh": "YOLO26-S (目标检测 / 姿态 / 分割 / 深度)",
+        "zh-TW": "YOLO26-S (偵測 / 姿態 / 分割 / 深度)"
+      },
+      "desc": {
+        "en": "Detection, pose, segmentation and depth at once",
+        "ko": "객체 탐지·자세·분할·깊이를 동시에 실행",
+        "ja": "検出・姿勢・セグメンテーション・深度を同時に",
+        "zh": "检测、姿态、分割与深度同时运行",
+        "zh-TW": "偵測、姿態、分割與深度估計同時執行"
+      },
+      "stop": "${DX_DEMOS}/scripts/kill_yolo26.sh",
+      "actions": [
+        {
+          "id": "video",
+          "label": { "en": "Video", "ko": "비디오", "ja": "ビデオ", "zh": "视频", "zh-TW": "影片" },
+          "run": "${DX_DEMOS}/scripts/run_yolo26_3_video.sh",
+          "ready": { "type": "file", "timeoutMs": 10000 }
+        },
+        {
+          "id": "camera",
+          "label": { "en": "Camera", "ko": "카메라", "ja": "カメラ", "zh": "摄像头", "zh-TW": "攝影機" },
+          "run": "${DX_DEMOS}/scripts/run_yolo26_3.sh",
+          "ready": { "type": "file", "timeoutMs": 10000 }
+        }
+      ]
+    },
+    {
+      "id": "depth",
+      "slot": 2,
+      "category": "vision",
+      "image": "assets/demo-depth.png",
+      "title": {
+        "en": "Mono Depth Estimation",
+        "ko": "단안 깊이 추정",
+        "ja": "単眼深度推定",
+        "zh": "单目深度估计",
+        "zh-TW": "單眼深度估計"
+      },
+      "desc": {
+        "en": "Depth Anything v2 from a single camera",
+        "ko": "Depth Anything v2 기반 단안 깊이 추정",
+        "ja": "Depth Anything v2 による単眼深度推定",
+        "zh": "基于 Depth Anything v2 的单目深度估计",
+        "zh-TW": "以 Depth Anything v2 進行單眼深度估計"
+      },
+      "stop": "${DX_DEMOS}/scripts/kill_depth.sh",
+      "actions": [
+        {
+          "id": "video",
+          "label": { "en": "Video", "ko": "비디오", "ja": "ビデオ", "zh": "视频", "zh-TW": "影片" },
+          "run": "${DX_DEMOS}/scripts/run_depth_video.sh",
+          "ready": { "type": "file", "timeoutMs": 5000 }
+        },
+        {
+          "id": "cam518",
+          "label": { "en": "Cam 518", "ko": "카메라 518", "ja": "カメラ 518", "zh": "摄像头 518", "zh-TW": "攝影機 518" },
+          "run": "${DX_DEMOS}/scripts/run_depth.sh",
+          "ready": { "type": "file", "timeoutMs": 5000 }
+        },
+        {
+          "id": "cam224",
+          "label": { "en": "Cam 224", "ko": "카메라 224", "ja": "カメラ 224", "zh": "摄像头 224", "zh-TW": "攝影機 224" },
+          "run": "${DX_DEMOS}/scripts/run_depth_224.sh",
+          "ready": { "type": "file", "timeoutMs": 5000 }
+        }
+      ]
+    },
+    {
+      "id": "ocr",
+      "slot": 3,
+      "category": "vision",
+      "image": "assets/demo-ocr.png",
+      "title": {
+        "en": "Optical Character Recognition",
+        "ko": "광학 문자 인식",
+        "ja": "光学文字認識",
+        "zh": "光学字符识别",
+        "zh-TW": "光學字元辨識 (OCR)"
+      },
+      "desc": {
+        "en": "Read text in documents and scenes (PaddleOCR v6 / docTR)",
+        "ko": "문서와 장면 속 글자 인식 (PaddleOCR v6 / docTR)",
+        "ja": "文書や風景の文字を認識 (PaddleOCR v6 / docTR)",
+        "zh": "识别文档与场景中的文字 (PaddleOCR v6 / docTR)",
+        "zh-TW": "辨識文件與場景中的文字 (PaddleOCR v6 / docTR)"
+      },
+      "stop": "${DX_DEMOS}/scripts/kill_ocr.sh",
+      "actions": [
+        {
+          "id": "paddle",
+          "label": "PaddleOCR",
+          "run": "${DX_DEMOS}/scripts/run_ocr.sh",
+          "passLanguage": false,
+          "ready": { "type": "file", "timeoutMs": 30000 }
+        },
+        {
+          "id": "doctr-video",
+          "label": { "en": "docTR Video", "ko": "docTR 비디오", "ja": "docTR ビデオ", "zh": "docTR 视频", "zh-TW": "docTR 影片" },
+          "run": "${DX_DEMOS}/scripts/run_ocr_docTR_video.sh",
+          "passLanguage": false,
+          "ready": { "type": "file", "timeoutMs": 30000 }
+        },
+        {
+          "id": "doctr-cam",
+          "label": { "en": "docTR Cam", "ko": "docTR 카메라", "ja": "docTR カメラ", "zh": "docTR 摄像头", "zh-TW": "docTR 攝影機" },
+          "run": "${DX_DEMOS}/scripts/run_ocr_docTR.sh",
+          "passLanguage": false,
+          "ready": { "type": "file", "timeoutMs": 30000 }
+        }
+      ]
+    },
+    {
+      "id": "ocr-web",
+      "slot": 4,
+      "category": "vision",
+      "image": "assets/demo-ocr-web.png",
+      "title": {
+        "en": "Optical Character Recognition (Web)",
+        "ko": "광학 문자 인식 (웹)",
+        "ja": "光学文字認識 (Web版)",
+        "zh": "光学字符识别 (网页版)",
+        "zh-TW": "光學字元辨識 (網頁版)"
+      },
+      "desc": {
+        "en": "Interactive PP-OCRv5 web UI backed by DX-M1 NPU",
+        "ko": "DX-M1 NPU 기반 PP-OCRv5 웹 데모",
+        "ja": "DX-M1 NPU 対応 PP-OCRv5 Web デモ",
+        "zh": "基于 DX-M1 NPU 的 PP-OCRv5 网页演示",
+        "zh-TW": "基於 DX-M1 NPU 的 PP-OCRv5 網頁介面"
+      },
+      "stop": "${DX_DEMOS}/scripts/kill_ocr_web.sh",
+      "actions": [
+        {
+          "id": "web",
+          "label": "PP-OCRv5 Web",
+          "run": "${DX_DEMOS}/scripts/run_ocr_web.sh",
+          "passLanguage": false,
+          "ready": { "type": "file", "timeoutMs": 90000 }
+        },
+        {
+          "id": "stop",
+          "label": { "en": "Stop", "ko": "중지", "ja": "停止", "zh": "停止", "zh-TW": "停止" },
+          "kind": "command",
+          "run": "${DX_DEMOS}/scripts/kill_ocr_web.sh",
+          "passLanguage": false
+        }
+      ]
+    },
+    {
+      "id": "yolo-multi",
+      "slot": 5,
+      "category": "vision",
+      "image": "assets/demo-yolo-multi.png",
+      "title": {
+        "en": "YOLOv5S Multi-channel (36)",
+        "ko": "YOLOv5S 멀티채널 (36)",
+        "ja": "YOLOv5S マルチチャンネル (36)",
+        "zh": "YOLOv5S 多通道 (36)",
+        "zh-TW": "YOLOv5S 多通道 (36)"
+      },
+      "desc": {
+        "en": "Object detection on 36 video channels at once",
+        "ko": "영상 36채널을 동시에 객체 탐지",
+        "ja": "36チャンネルの映像を同時に物体検出",
+        "zh": "同时对 36 路视频进行目标检测",
+        "zh-TW": "同時對 36 路影像進行物件偵測"
+      },
+      "stop": "${DX_DEMOS}/scripts/kill_yolo_multi.sh",
+      "actions": [
+        {
+          "id": "video",
+          "label": { "en": "Video", "ko": "비디오", "ja": "ビデオ", "zh": "视频", "zh-TW": "影片" },
+          "run": "${DX_DEMOS}/scripts/run_yolo_multi_video.sh",
+          "ready": { "type": "file", "timeoutMs": 30000 }
+        },
+        {
+          "id": "camera",
+          "label": { "en": "Camera", "ko": "카메라", "ja": "カメラ", "zh": "摄像头", "zh-TW": "攝影機" },
+          "run": "${DX_DEMOS}/scripts/run_yolo_multi.sh",
+          "ready": { "type": "file", "timeoutMs": 30000 }
+        }
+      ]
+    },
+    {
+      "id": "hands",
+      "slot": 6,
+      "category": "vision",
+      "image": "assets/demo-hands.png",
+      "title": {
+        "en": "Hand Landmark & Pose",
+        "ko": "손 랜드마크 및 자세 추정",
+        "ja": "手のランドマーク・姿勢推定",
+        "zh": "手部关键点与姿态估计",
+        "zh-TW": "手部關鍵點與姿態估計"
+      },
+      "desc": {
+        "en": "Track hand landmarks and body pose",
+        "ko": "손 랜드마크와 몸 자세 추적",
+        "ja": "手のランドマークと姿勢を追跡",
+        "zh": "跟踪手部关键点与人体姿态",
+        "zh-TW": "追蹤手部關鍵點與人體姿態"
+      },
+      "stop": "${DX_DEMOS}/scripts/kill_hands.sh",
+      "actions": [
+        {
+          "id": "video",
+          "label": { "en": "Video", "ko": "비디오", "ja": "ビデオ", "zh": "视频", "zh-TW": "影片" },
+          "run": "${DX_DEMOS}/scripts/run_hands_video.sh",
+          "ready": { "type": "file", "timeoutMs": 5000 }
+        },
+        {
+          "id": "camera",
+          "label": { "en": "Camera", "ko": "카메라", "ja": "カメラ", "zh": "摄像头", "zh-TW": "攝影機" },
+          "run": "${DX_DEMOS}/scripts/run_hands.sh",
+          "ready": { "type": "file", "timeoutMs": 5000 }
+        }
+      ]
+    },
+    {
+      "id": "automotive",
+      "slot": 7,
+      "category": "vision",
+      "image": "assets/demo-automotive.png",
+      "title": {
+        "en": "Road Scene Perception",
+        "ko": "도로 장면 인식",
+        "ja": "走行環境認識",
+        "zh": "道路场景感知",
+        "zh-TW": "道路場景感知"
+      },
+      "desc": {
+        "en": "Lanes, drivable area and objects in real time",
+        "ko": "차선·주행 가능 영역·객체를 실시간 인식",
+        "ja": "車線・走行可能領域・物体をリアルタイム認識",
+        "zh": "实时识别车道、可行驶区域与目标",
+        "zh-TW": "即時辨識車道、可行駛區域與物件"
+      },
+      "stop": "${DX_DEMOS}/scripts/kill_automotive.sh",
+      "actions": [
+        {
+          "id": "autoware",
+          "label": "Autoware",
+          "run": "${DX_DEMOS}/scripts/run_automotive_autoware.sh",
+          "passLanguage": false,
+          "ready": { "type": "file", "timeoutMs": 5000 }
+        },
+        {
+          "id": "pidnet",
+          "label": "PIDNet",
+          "run": "${DX_DEMOS}/scripts/run_automotive_pidnet.sh",
+          "ready": { "type": "file", "timeoutMs": 5000 }
+        },
+        {
+          "id": "yolopv2",
+          "label": "YOLOPv2",
+          "run": "${DX_DEMOS}/scripts/run_automotive_yolopv2.sh",
+          "ready": { "type": "file", "timeoutMs": 5000 }
+        }
+      ]
+    },
+    {
+      "id": "3d",
+      "slot": 8,
+      "category": "vision",
+      "image": "assets/demo-sfa3d.png",
+      "title": {
+        "en": "3D Object Detection",
+        "ko": "3D 객체 탐지",
+        "ja": "3D物体検出",
+        "zh": "3D 目标检测",
+        "zh-TW": "3D 物件偵測"
+      },
+      "desc": {
+        "en": "3D boxes from LiDAR point clouds (SFA3D)",
+        "ko": "LiDAR 포인트 클라우드로 3D 객체 탐지 (SFA3D)",
+        "ja": "LiDAR点群から3D物体検出 (SFA3D)",
+        "zh": "基于 LiDAR 点云的 3D 目标检测 (SFA3D)",
+        "zh-TW": "以 LiDAR 點雲進行 3D 物件偵測 (SFA3D)"
+      },
+      "stop": "${DX_DEMOS}/scripts/kill_3d.sh",
+      "actions": [
+        {
+          "id": "start",
+          "run": "${DX_DEMOS}/scripts/run_automotive_sfa3d.sh",
+          "ready": { "type": "file", "timeoutMs": 50000 }
+        }
+      ]
+    },
+    {
+      "id": "clip",
+      "slot": 9,
+      "category": "vision",
+      "image": "assets/demo-clip-single.png",
+      "title": {
+        "en": "CLIP Single-channel",
+        "ko": "CLIP 단일 채널",
+        "ja": "CLIP シングルチャンネル",
+        "zh": "CLIP 单通道",
+        "zh-TW": "CLIP 單通道"
+      },
+      "desc": {
+        "en": "Zero-shot recognition from text prompts",
+        "ko": "텍스트 프롬프트로 제로샷 인식",
+        "ja": "テキストプロンプトでゼロショット認識",
+        "zh": "用文本提示进行零样本识别",
+        "zh-TW": "以文字提示進行 Zero-shot 辨識"
+      },
+      "stop": "${DX_DEMOS}/scripts/kill_clip.sh",
+      "actions": [
+        {
+          "id": "video",
+          "label": { "en": "Video", "ko": "비디오", "ja": "ビデオ", "zh": "视频", "zh-TW": "影片" },
+          "run": "${DX_DEMOS}/scripts/run_clip_single_video.sh",
+          "ready": { "type": "file", "timeoutMs": 15000 }
+        },
+        {
+          "id": "camera",
+          "label": { "en": "Camera", "ko": "카메라", "ja": "カメラ", "zh": "摄像头", "zh-TW": "攝影機" },
+          "run": "${DX_DEMOS}/scripts/run_clip_single.sh",
+          "ready": { "type": "file", "timeoutMs": 15000 }
+        }
+      ]
+    },
+    {
+      "id": "drone",
+      "slot": 10,
+      "category": "vision",
+      "image": "assets/demo-dron.png",
+      "title": {
+        "en": "Drone Tracking",
+        "ko": "드론 추적",
+        "ja": "ドローン追跡",
+        "zh": "无人机跟踪",
+        "zh-TW": "無人機追蹤"
+      },
+      "desc": {
+        "en": "Detect and track drones in the sky (MixFormerV2)",
+        "ko": "하늘의 드론을 탐지하고 추적 (MixFormerV2)",
+        "ja": "空のドローンを検出・追跡 (MixFormerV2)",
+        "zh": "检测并跟踪空中无人机 (MixFormerV2)",
+        "zh-TW": "偵測並追蹤空中的無人機 (MixFormerV2)"
+      },
+      "stop": "${DX_DEMOS}/scripts/kill_drone.sh",
+      "actions": [
+        {
+          "id": "video",
+          "label": { "en": "Video", "ko": "비디오", "ja": "ビデオ", "zh": "视频", "zh-TW": "影片" },
+          "run": "${DX_DEMOS}/scripts/run_drone_1.sh",
+          "passLanguage": false,
+          "ready": { "type": "file", "timeoutMs": 5000 }
+        },
+        {
+          "id": "camera",
+          "label": { "en": "Camera", "ko": "카메라", "ja": "カメラ", "zh": "摄像头", "zh-TW": "攝影機" },
+          "run": "${DX_DEMOS}/scripts/run_drone.sh",
+          "passLanguage": false,
+          "ready": { "type": "file", "timeoutMs": 5000 }
+        }
+      ]
+    },
+    {
+      "id": "ai-codes",
+      "slot": 11,
+      "category": "tool",
+      "image": "assets/demo-ai-codes.png",
+      "title": "AI Codes. DEEPX Runs.",
+      "desc": {
+        "en": "An AI agent builds the app, the DEEPX NPU runs it",
+        "ko": "AI 에이전트가 만든 앱을 DEEPX NPU에서 실행",
+        "ja": "AIエージェントが作ったアプリをDEEPX NPUで実行",
+        "zh": "AI 智能体编写应用，DEEPX NPU 运行",
+        "zh-TW": "AI Agent 開發應用程式，DEEPX NPU 負責執行"
+      },
+      "stop": "${DX_DEMOS}/apps/ai-codes/stop.sh",
+      "actions": [
+        {
+          "id": "start",
+          "run": "${DX_DEMOS}/apps/ai-codes/run.sh",
+          "passLanguage": false,
+          "ready": { "type": "port", "port": 8771, "timeoutMs": 60000 }
+        }
+      ]
+    },
+    {
+      "id": "ai-studio",
+      "slot": 12,
+      "category": "tool",
+      "image": "assets/demo-ai-studio.png",
+      "title": "DX AI Studio",
+      "desc": {
+        "en": "Nine DEEPX NPU tools in one browser workspace",
+        "ko": "DEEPX NPU 개발 도구 9종을 한 화면에서",
+        "ja": "DEEPX NPU向けの9つのツールを1つの画面に",
+        "zh": "九款 DEEPX NPU 工具，集于一个工作台",
+        "zh-TW": "九款 DEEPX NPU 工具，整合於同一個瀏覽器工作區"
+      },
+      "stop": "${LAUNCHER}/scripts/close-browser.sh",
+      "stopArgs": ["~/.ai-studio-chrome"],
+      "actions": [
+        {
+          "id": "start",
+          "run": "${DX_DEMOS}/scripts/run_ai_studio.sh",
+          "passLanguage": false,
+          "ready": { "type": "file", "timeoutMs": 300000 }
+        }
+      ]
+    },
+    {
+      "id": "modelzoo",
+      "slot": 13,
+      "category": "tool",
+      "npu": false,
+      "image": "assets/demo-modelzoo.png",
+      "title": {
+        "en": "DEEPX Model Zoo",
+        "ko": "DEEPX Model Zoo",
+        "ja": "DEEPX Model Zoo",
+        "zh": "DEEPX Model Zoo",
+        "zh-TW": "DEEPX Model Zoo"
+      },
+      "desc": {
+        "en": "Browse the models that run on DEEPX NPUs",
+        "ko": "DEEPX NPU에서 동작하는 모델 둘러보기",
+        "ja": "DEEPX NPUで動くモデルを一覧",
+        "zh": "浏览可在 DEEPX NPU 上运行的模型",
+        "zh-TW": "瀏覽可在 DEEPX NPU 上執行的模型"
+      },
+      "stop": "${DX_DEMOS}/scripts/kill_modelzoo.sh",
+      "actions": [
+        {
+          "id": "start",
+          "label": { "en": "Start", "ko": "시작", "ja": "起動", "zh": "启动", "zh-TW": "啟動" },
+          "run": "${DX_DEMOS}/scripts/run_modelzoo.sh",
+          "passLanguage": false,
+          "ready": { "type": "file", "timeoutMs": 10000 }
+        },
+        {
+          "id": "stop",
+          "label": { "en": "Stop", "ko": "중지", "ja": "停止", "zh": "停止", "zh-TW": "停止" },
+          "kind": "command",
+          "run": "${DX_DEMOS}/scripts/kill_modelzoo.sh",
+          "passLanguage": false
+        }
+      ]
+    },
+    {
+      "id": "chatbot",
+      "slot": 14,
+      "category": "genai",
+      "npu": false,
+      "image": "assets/demo-chatbot.png",
+      "title": {
+        "en": "DEEPX AI Chatbot Agent",
+        "ko": "DEEPX AI 챗봇 에이전트",
+        "ja": "DEEPX AI チャットボットエージェント",
+        "zh": "DEEPX AI 聊天机器人助手",
+        "zh-TW": "DEEPX AI 聊天機器人助手"
+      },
+      "desc": {
+        "en": "Ask questions about DEEPX products and demos",
+        "ko": "DEEPX 제품과 데모에 대해 질문하는 AI 챗봇",
+        "ja": "DEEPX 製品やデモについて質問できる AI チャットボット",
+        "zh": "咨询 DEEPX 产品与演示的 AI 聊天助手",
+        "zh-TW": "詢問 DEEPX 產品與 Demo 的 AI 聊天助手"
+      },
+      "actions": [
+        {
+          "id": "open",
+          "label": {
+            "en": "Open Chatbot",
+            "ko": "챗봇 열기",
+            "ja": "チャットを開く",
+            "zh": "打开助手",
+            "zh-TW": "開啟助手"
+          },
+          "run": "https://zh.deepx.rapidflare.ai/",
+          "passLanguage": false
+        }
+      ]
+    },
+    {
+      "id": "perf",
+      "slot": 15,
+      "category": "tool",
+      "npu": false,
+      "image": "assets/demo-perf.png",
+      "title": {
+        "en": "Performance Monitoring (CPU / NPU)",
+        "ko": "성능 모니터링 (CPU / NPU)",
+        "ja": "性能モニタリング (CPU / NPU)",
+        "zh": "性能监控 (CPU / NPU)",
+        "zh-TW": "效能監控 (CPU / NPU)"
+      },
+      "desc": {
+        "en": "Live CPU and NPU load overlay",
+        "ko": "CPU·NPU 사용률을 실시간 확인",
+        "ja": "CPU・NPU負荷をリアルタイム表示",
+        "zh": "实时查看 CPU 与 NPU 负载",
+        "zh-TW": "即時查看 CPU 與 NPU 負載"
+      },
+      "stop": "${DX_DEMOS}/scripts/kill_perf.sh",
+      "actions": [
+        {
+          "id": "start",
+          "label": { "en": "Start", "ko": "시작", "ja": "起動", "zh": "启动", "zh-TW": "啟動" },
+          "run": "${DX_DEMOS}/scripts/run_dxtop.sh",
+          "passLanguage": false,
+          "ready": { "type": "timeout", "timeoutMs": 1000 }
+        },
+        {
+          "id": "stop",
+          "label": { "en": "Stop", "ko": "중지", "ja": "停止", "zh": "停止", "zh-TW": "停止" },
+          "kind": "command",
+          "run": "${DX_DEMOS}/scripts/kill_perf.sh",
+          "passLanguage": false
+        },
+        {
+          "id": "kill-all",
+          "label": { "en": "Kill All", "ko": "모두 중지", "ja": "すべて停止", "zh": "全部停止", "zh-TW": "全部停止" },
+          "kind": "command",
+          "run": "${DX_DEMOS}/scripts/kill_all.sh",
+          "passLanguage": false
+        }
+      ]
+    }
+  ]
+}

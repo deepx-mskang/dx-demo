@@ -1,5 +1,6 @@
 import argparse
 import math
+import os
 import sys
 import time
 import cv2
@@ -241,23 +242,34 @@ class TrackingWindow(QWidget):
     def __init__(self, args):
         super().__init__()
         self.args = args
+        self.is_camera = args.camera is not None
         self.setWindowTitle(f"MixFormerV2 Tracking ({args.backend.upper()} - Python)")
         self.setFocusPolicy(Qt.StrongFocus)
         self.setMouseTracking(True)
         self.setMinimumSize(640, 360)
-        
-        self.cap = cv2.VideoCapture(args.video)
-        if not self.cap.isOpened():
-            raise RuntimeError(f"cannot open video: {args.video}")
-            
+
+        if self.is_camera:
+            self.cap = cv2.VideoCapture(args.camera)
+            if not self.cap.isOpened():
+                raise RuntimeError(f"cannot open camera: {args.camera}")
+            self.cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
+            self.cap.set(cv2.CAP_PROP_FRAME_WIDTH, args.width)
+            self.cap.set(cv2.CAP_PROP_FRAME_HEIGHT, args.height)
+            source_desc = f"camera {args.camera}"
+        else:
+            self.cap = cv2.VideoCapture(args.video)
+            if not self.cap.isOpened():
+                raise RuntimeError(f"cannot open video: {args.video}")
+            source_desc = args.video
+
         fps = self.cap.get(cv2.CAP_PROP_FPS)
         if not np.isfinite(fps) or fps <= 1.0:
             fps = 30.0
         self.frame_interval_ms = max(1, int(round(1000.0 / fps)))
-        
+
         ret, self.current_frame = self.cap.read()
         if not ret or self.current_frame is None:
-            raise RuntimeError(f"cannot read first frame from video: {args.video}")
+            raise RuntimeError(f"cannot read first frame from {source_desc}")
             
         self.frame_image = mat_to_qimage(self.current_frame)
         self.tracker = None
@@ -281,7 +293,17 @@ class TrackingWindow(QWidget):
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.process_next_frame)
         self.timer.setTimerType(Qt.PreciseTimer)
-        
+        if self.is_camera:
+            self.timer.start(self.frame_interval_ms)
+
+        ready_path = os.environ.get("DX_LAUNCHER_READY_FILE", "").strip()
+        if ready_path:
+            try:
+                with open(ready_path, "w", encoding="utf-8") as rf:
+                    rf.write("ready\n")
+            except OSError:
+                pass
+
         print(f"[{args.backend.upper()} Mode] Drag to select the object to track; tracking starts on release.")
 
     def paintEvent(self, event):
@@ -343,6 +365,12 @@ class TrackingWindow(QWidget):
         if event.key() == Qt.Key_F:
             if self.isFullScreen(): self.showNormal()
             else: self.showFullScreen()
+            return
+        if event.key() == Qt.Key_R and self.is_camera:
+            self.mode = "Selecting"
+            self.selected_roi = None
+            self.latest_bbox = None
+            self.update()
             return
         super().keyPressEvent(event)
 
@@ -459,6 +487,14 @@ class TrackingWindow(QWidget):
         self.update()
 
     def process_next_frame(self):
+        if self.mode == "Selecting":
+            if self.is_camera and not self.dragging:
+                ret, frame = self.cap.read()
+                if ret and frame is not None:
+                    self.current_frame = frame
+                    self.frame_image = mat_to_qimage(self.current_frame)
+                    self.update()
+            return
         if self.mode != "Tracking": return
         try:
             ret, frame = self.cap.read()
@@ -534,11 +570,18 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--backend", type=str, default="dxnn")
     parser.add_argument("--model", type=str, required=True)
-    parser.add_argument("--video", type=str, required=True)
-    parser.add_argument("--full_screen", action="store_true")
+    parser.add_argument("--video", type=str, default=None)
+    parser.add_argument("--camera", type=int, nargs="?", const=0, default=None)
+    parser.add_argument("--width", type=int, default=1280)
+    parser.add_argument("--height", type=int, default=720)
+    parser.add_argument("--full_screen", "--full-screen", action="store_true", dest="full_screen")
     parser.add_argument("--exit-btn", action="store_true", dest="exit_btn")
     parser.add_argument("--loop", action="store_true")
     args = parser.parse_args()
+    if args.video and args.camera is not None:
+        parser.error("--video and --camera cannot be used together")
+    if not args.video and args.camera is None:
+        parser.error("either --video or --camera is required")
 
     app = QApplication(sys.argv)
     window = TrackingWindow(args)
