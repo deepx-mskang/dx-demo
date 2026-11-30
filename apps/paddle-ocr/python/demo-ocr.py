@@ -1099,7 +1099,8 @@ class ImageViewerApp(QWidget):
         
         self.left_image_label = QLabel("Please select an image")
         self.left_image_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.left_image_label.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        self.left_image_label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Ignored)
+        self.left_image_label.setMinimumSize(1, 1)
         self.left_image_label.setStyleSheet(f"""
             border: 2px solid {DEEPX_BORDER};
             border-radius: 10px;
@@ -1127,7 +1128,8 @@ class ImageViewerApp(QWidget):
         
         self.right_image_label = QLabel("Please select an image")
         self.right_image_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.right_image_label.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        self.right_image_label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Ignored)
+        self.right_image_label.setMinimumSize(1, 1)
         self.right_image_label.setStyleSheet(f"""
             border: 2px solid {DEEPX_BORDER};
             border-radius: 10px;

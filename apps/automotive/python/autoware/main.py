@@ -27,7 +27,7 @@ except ImportError as exc:
 
 from PyQt5.QtCore import Qt, QTimer
 from PyQt5.QtGui import QImage, QPixmap
-from PyQt5.QtWidgets import QApplication, QLabel, QMainWindow, QPushButton, QVBoxLayout, QWidget
+from PyQt5.QtWidgets import QApplication, QLabel, QMainWindow, QPushButton, QSizePolicy, QVBoxLayout, QWidget
 
 WINDOW_TITLE = "AUTOWARE - EgoLanes + AutoSpeed (Python)"
 PAD_VALUE = 114
@@ -368,6 +368,8 @@ class AutowareWindow(QMainWindow):
         lay.setContentsMargins(0, 0, 0, 0)
         self._label = QLabel()
         self._label.setAlignment(Qt.AlignCenter)
+        self._label.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Ignored)
+        self._label.setMinimumSize(1, 1)
         lay.addWidget(self._label)
 
         self._exit_btn: QPushButton | None = None
@@ -402,10 +404,12 @@ class AutowareWindow(QMainWindow):
         rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
         h, w, ch = rgb.shape
         qimg = QImage(rgb.data, w, h, ch * w, QImage.Format_RGB888).copy()
-        pix = QPixmap.fromImage(qimg).scaled(
-            self._label.size(), Qt.KeepAspectRatio, Qt.SmoothTransformation
-        )
-        self._label.setPixmap(pix)
+        target = self._label.contentsRect().size()
+        if target.width() > 0 and target.height() > 0:
+            pix = QPixmap.fromImage(qimg).scaled(
+                target, Qt.KeepAspectRatio, Qt.SmoothTransformation
+            )
+            self._label.setPixmap(pix)
 
     def keyPressEvent(self, event) -> None:  # type: ignore[override]
         if event.key() in (Qt.Key_Escape, Qt.Key_Q):

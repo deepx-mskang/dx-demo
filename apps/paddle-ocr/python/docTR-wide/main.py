@@ -36,6 +36,7 @@ from PyQt5.QtWidgets import (
     QMainWindow,
     QPlainTextEdit,
     QPushButton,
+    QSizePolicy,
     QVBoxLayout,
     QWidget,
 )
@@ -414,6 +415,8 @@ class DocTRWindow(QMainWindow):
 
         self._img_label = QLabel("Starting docTR OCR (Python)...")
         self._img_label.setAlignment(Qt.AlignCenter)
+        self._img_label.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Ignored)
+        self._img_label.setMinimumSize(1, 1)
         self._img_label.setStyleSheet("background-color: #05080f; border: 1px solid #1f2b3f; border-radius: 8px;")
         root.addWidget(self._img_label, stretch=3)
 
@@ -463,10 +466,12 @@ class DocTRWindow(QMainWindow):
         rgb = cv2.cvtColor(vis, cv2.COLOR_BGR2RGB)
         h, w, ch = rgb.shape
         qimg = QImage(rgb.data, w, h, ch * w, QImage.Format_RGB888).copy()
-        pix = QPixmap.fromImage(qimg).scaled(
-            self._img_label.size(), Qt.KeepAspectRatio, Qt.SmoothTransformation
-        )
-        self._img_label.setPixmap(pix)
+        target = self._img_label.contentsRect().size()
+        if target.width() > 0 and target.height() > 0:
+            pix = QPixmap.fromImage(qimg).scaled(
+                target, Qt.KeepAspectRatio, Qt.SmoothTransformation
+            )
+            self._img_label.setPixmap(pix)
         self._stat.setText(f"FPS: {fps:.1f}  |  E2E: {e2e_ms:.0f} ms  |  Items: {len(lines)}")
         self._text_box.setPlainText("\n".join(lines) if lines else "(No text detected)")
 
