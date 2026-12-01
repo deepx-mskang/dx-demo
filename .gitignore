@@ -138,8 +138,8 @@ apps/model-zoo/browser-profile/
 *.mov
 *.bin
 
-
-
-scratch/
+# Runtime debug captures & internal sales materials
+debug_camera_nonblack_frame.png
+docs/*-sales-*
 
 
