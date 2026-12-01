@@ -100,4 +100,12 @@ else
    echo "========================================" 
 fi 
 
+if [ -x "$REPO_ROOT/launcher/install-desktop-shortcut.sh" ]; then 
+   echo "========================================" 
+   echo "Installing Desktop Launcher Shortcut..." 
+   echo "========================================" 
+   bash "$REPO_ROOT/launcher/install-desktop-shortcut.sh" \
+       || echo "Warning: failed to create desktop shortcut." 
+fi 
+
 echo "Environment setup complete."
