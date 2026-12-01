@@ -32,6 +32,37 @@ if [ ! -f "${WEB_DIR}/app.py" ] || [ ! -x "${VENV_DIR}/bin/python" ]; then
     fi
 fi
 
+# Self-heal unfetched git-lfs pointer stubs in examples/ (otherwise Gradio fails
+# with "PIL.UnidentifiedImageError: cannot identify image file ...").
+if [ -d "${WEB_DIR}/examples" ] && grep -rlI "^version https://git-lfs.github.com/spec/v1" "${WEB_DIR}/examples" >/dev/null 2>&1; then
+    if command -v git-lfs >/dev/null 2>&1; then
+        echo "OCR Web example files are unfetched git-lfs pointers; pulling real files ..."
+        (cd "${WEB_DIR}" && git lfs pull) || true
+    else
+        echo "Warning: OCR Web example files are git-lfs pointers; install git-lfs and run 'git lfs pull' in ${WEB_DIR}." >&2
+    fi
+fi
+
+# Self-heal missing DEEPX NPU models / deepx_env.sh when DX-RT is installed.
+if [ -f /usr/local/lib/libdxrt.so ] || [ -f /usr/lib/libdxrt.so ]; then
+    if [ ! -e "${FASTAPI_DIR}/deepx/engine/model_files/mobile" ] && [ -x "${FASTAPI_DIR}/setup_deepx_models.sh" ]; then
+        echo "OCR Web NPU models missing; running setup_deepx_models.sh ..."
+        (cd "${FASTAPI_DIR}" && ./setup_deepx_models.sh --deepx-path "${FASTAPI_DIR}/deepx") || true
+    fi
+    if [ ! -f "${FASTAPI_DIR}/deepx_env.sh" ] && [ -e "${FASTAPI_DIR}/deepx/engine/model_files/mobile" ]; then
+        cat > "${FASTAPI_DIR}/deepx_env.sh" <<'ENVEOF'
+#!/bin/bash
+export CUSTOM_INTER_OP_THREADS_COUNT=1
+export CUSTOM_INTRA_OP_THREADS_COUNT=2
+export DXRT_DYNAMIC_CPU_THREAD=1
+export DXRT_TASK_MAX_LOAD=3
+export NFH_INPUT_WORKER_THREADS=2
+export NFH_OUTPUT_WORKER_THREADS=4
+ENVEOF
+        chmod +x "${FASTAPI_DIR}/deepx_env.sh"
+    fi
+fi
+
 # The UI is only a front-end; text recognition runs on the PaddleOCR-deepx server.
 if curl -sf -m 2 "${OCR_HEALTH_URL}" > /dev/null 2>&1; then
     echo "OCR server already running at ${OCR_API_URL}"

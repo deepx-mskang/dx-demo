@@ -7,6 +7,8 @@ lang_cpp=true
 lang_python=true 
 setup_ocr_web=true 
 ocr_web_failed=false 
+setup_ai_studio=true 
+ai_studio_failed=false 
 
 while (( $# )); do 
    case "$1" in 
@@ -28,11 +30,13 @@ while (( $# )); do
            shift 2 
            ;; 
        --no-ocr-web) setup_ocr_web=false; shift;; 
+       --no-ai-studio) setup_ai_studio=false; shift;; 
        *) 
            echo "Unknown argument: $1" 
-           echo "Usage: $0 [--clean] [--lang cpp|python|all] [--no-ocr-web]" 
-           echo "  --no-ocr-web   Skip the OCR Web environment setup (heavy: clones repos," 
-           echo "                 creates two venvs, installs paddlepaddle)" 
+           echo "Usage: $0 [--clean] [--lang cpp|python|all] [--no-ocr-web] [--no-ai-studio]" 
+           echo "  --no-ocr-web    Skip the OCR Web environment setup (heavy: clones repos," 
+           echo "                  creates two venvs, installs paddlepaddle)" 
+           echo "  --no-ai-studio  Skip cloning dx-all-suite for DX AI Studio when missing" 
            exit 1 
            ;; 
    esac 
@@ -150,6 +154,23 @@ if [ "$lang_python" = true ]; then
        echo "Skipping the OCR Web environment setup (--no-ocr-web)." 
        echo "" 
    fi 
+
+   if [ "$setup_ai_studio" = true ]; then 
+       echo "========================================" 
+       echo "Checking DX AI Studio (dx-all-suite)" 
+       echo "========================================" 
+       if bash "$REPO_ROOT/setup_ai_studio.sh"; then 
+           echo "  OK   dx-ai-studio" 
+       else 
+           ai_studio_failed=true 
+           echo "FAILED: dx-ai-studio (dx-all-suite clone)" >&2 
+           echo "        Retry with ./setup_ai_studio.sh" >&2 
+       fi 
+       echo "" 
+   else 
+       echo "Skipping DX AI Studio setup (--no-ai-studio)." 
+       echo "" 
+   fi 
 fi 
 
 if [ "$lang_cpp" = true ]; then 
@@ -199,15 +220,24 @@ if [ "$lang_cpp" = true ]; then
            if [ "$ocr_web_failed" = true ]; then 
                echo "  FAIL apps/paddle-ocr-web (OCR Web environment)" >&2 
            fi 
+           if [ "$ai_studio_failed" = true ]; then 
+               echo "  FAIL dx-ai-studio (dx-all-suite setup)" >&2 
+           fi 
            exit 1 
        fi 
    fi 
 fi 
 
-if [ "$ocr_web_failed" = true ]; then 
+if [ "$ocr_web_failed" = true ] || [ "$ai_studio_failed" = true ]; then 
    echo "========================================" >&2 
-   echo "The OCR Web environment setup failed - the OCR Web demo will not start." >&2 
-   echo "Retry with apps/paddle-ocr-web/python/build.sh" >&2 
+   if [ "$ocr_web_failed" = true ]; then 
+       echo "The OCR Web environment setup failed - the OCR Web demo will not start." >&2 
+       echo "Retry with apps/paddle-ocr-web/python/build.sh" >&2 
+   fi 
+   if [ "$ai_studio_failed" = true ]; then 
+       echo "DX AI Studio setup failed - the DX AI Studio demo will not start." >&2 
+       echo "Retry with ./setup_ai_studio.sh" >&2 
+   fi 
    echo "========================================" >&2 
    exit 1 
 fi

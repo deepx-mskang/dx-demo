@@ -215,6 +215,11 @@ class ImageEncoderAsync:
         if engine is None:
             return
         # Drop native callback if the SDK supports it (avoids use-after-free on teardown).
+        if hasattr(engine, 'register_callback') and callable(engine.register_callback):
+            try:
+                engine.register_callback(None)
+            except Exception:
+                pass
         for name in ('unregister_callback', 'clear_callback', 'remove_callback'):
             fn = getattr(engine, name, None)
             if not callable(fn):
@@ -241,7 +246,7 @@ class ImageEncoderAsync:
                     pass
                 break
         # Release native resources; method name depends on the DXNN SDK.
-        for name in ['stop', 'close', 'shutdown', 'release', 'destroy']:
+        for name in ['dispose', 'stop', 'close', 'shutdown', 'release', 'destroy']:
             fn = getattr(engine, name, None)
             if callable(fn):
                 try:
@@ -499,9 +504,9 @@ class CameraThread(QThread):
             cap.release()
 
     def stop(self):
-        """Request thread exit and block until run() finishes."""
+        """Request thread exit and block briefly until run() finishes."""
         self._stop.set()
-        self.wait()
+        self.wait(1500)
 
 
 class TextRowWidget(QWidget):
@@ -1066,6 +1071,7 @@ class MainWindow(QMainWindow):
     def closeEvent(self, event):
         """Stop timers and threads, drain async results, then release DXNN (callback-safe)."""
         self._shutting_down = True
+        self.hide()
 
         if hasattr(self, 'timer') and self.timer is not None:
             self.timer.stop()

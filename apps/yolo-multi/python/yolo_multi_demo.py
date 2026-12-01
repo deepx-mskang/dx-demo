@@ -640,12 +640,21 @@ class ObjectDetection:
                                         daemon=True)
         self._thread.start()
 
-    def stop(self):
+    def request_stop(self):
         self._stop.set()
+
+    def finish_stop(self, deadline=None):
         if self._thread is not None:
-            self._thread.join(timeout=5.0)
+            remaining = 1.0 if deadline is None else max(0.0, deadline - time.monotonic())
+            self._thread.join(timeout=remaining)
+            self._thread = None
         if self._vstream is not None:
             self._vstream.release()
+            self._vstream = None
+
+    def stop(self):
+        self.request_stop()
+        self.finish_stop(time.monotonic() + 1.0)
 
     def toggle(self):
         with self._lock:
@@ -929,14 +938,25 @@ class DemoWindow(QMainWindow):
             event.accept()
             return
         self._closed = True
+        self.hide()
         self.timer.stop()
-        # Stop the channel threads first so no new jobs are queued, then let the
-        # in-flight ones drain before dropping the callback: it still holds
-        # references to the ObjectDetection objects it posts results to.
+        # Signal all channel threads to stop in parallel first, then join within a
+        # shared short deadline so closing 36 channels never blocks the Qt GUI thread.
         for app in self.apps:
-            app.stop()
-        time.sleep(1.0)
-        self.engine.register_callback(None)
+            app.request_stop()
+        deadline = time.monotonic() + 1.0
+        for app in self.apps:
+            app.finish_stop(deadline)
+        time.sleep(0.2)
+        try:
+            self.engine.register_callback(None)
+        except Exception:
+            pass
+        if hasattr(self.engine, "dispose"):
+            try:
+                self.engine.dispose()
+            except Exception:
+                pass
         event.accept()
 
     def keyPressEvent(self, event):

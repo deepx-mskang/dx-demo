@@ -1,0 +1,6 @@
+{
+  "score_threshold": 0.35,
+  "keypoint_confidence": 0.3,
+  "fingertip_reach": 0.35,
+  "_note": "Stage tuning (wave length, spawn rate, speed, balloon size, bomb/gold/clock odds, boss HP) lives in game_logic.STAGES. fingertip_reach extends each wrist along the forearm because yolo26n-pose has no finger keypoints."
+}

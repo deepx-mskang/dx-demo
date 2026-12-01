@@ -1,16 +1,22 @@
 #!/bin/bash
-set -e
+set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "$0")" && pwd)"
 WORKSPACE_DIR="$REPO_ROOT/workspace"
-ASSETS_URL="${DX_DEMOS_ASSETS_URL:-https://cs.deepx.ai/_deepx_fae_archive/demo_application/demo_assets.tar.gz}"
+ASSETS_VERSION="v2"
+ARCHIVE_NAME="demo_assets_${ASSETS_VERSION}.tar.gz"
+ASSETS_URL="${DX_DEMOS_ASSETS_URL:-https://cs.deepx.ai/_deepx_fae_archive/demo_application/${ARCHIVE_NAME}}"
 CACHE_DIR="$REPO_ROOT/.cache"
-TAR_FILE="$CACHE_DIR/demo_assets.tar.gz"
+TAR_FILE="$CACHE_DIR/${ARCHIVE_NAME}"
+VERSION_FILE="$WORKSPACE_DIR/.assets_version"
 
 usage() {
     echo "Usage: $0 [--force] [--help]"
-    echo "Downloads and extracts demo models and videos into workspace/"
-    echo "  --force   Force re-download and extraction even if workspace exists"
+    echo "Downloads and extracts demo models and videos (${ASSETS_VERSION}) into workspace/."
+    echo "  --force   Force re-download and extraction even if workspace matches ${ASSETS_VERSION}"
+    echo ""
+    echo "Environment:"
+    echo "  DX_DEMOS_ASSETS_URL   Override download URL (default: ${ASSETS_URL})"
 }
 
 FORCE=false
@@ -22,13 +28,25 @@ while (( $# )); do
     esac
 done
 
-if [ "$FORCE" = false ] && [ -d "$WORKSPACE_DIR/models" ] && [ -d "$WORKSPACE_DIR/videos" ]; then
-    echo "Assets already exist in workspace/. Use --force to overwrite."
+INSTALLED_VERSION=""
+if [ -f "$VERSION_FILE" ]; then
+    INSTALLED_VERSION="$(tr -d '[:space:]' < "$VERSION_FILE")"
+fi
+
+if [ "$FORCE" = false ] \
+    && [ -d "$WORKSPACE_DIR/models" ] \
+    && [ -d "$WORKSPACE_DIR/videos" ] \
+    && [ "$INSTALLED_VERSION" = "$ASSETS_VERSION" ]; then
+    echo "Assets (${ASSETS_VERSION}) already exist in workspace/. Use --force to overwrite."
     exit 0
 fi
 
 echo "========================================"
-echo "Downloading Demo Assets"
+if [ -d "$WORKSPACE_DIR/models" ] || [ -d "$WORKSPACE_DIR/videos" ]; then
+    echo "Updating Demo Assets (${INSTALLED_VERSION:-unversioned} -> ${ASSETS_VERSION})"
+else
+    echo "Downloading Demo Assets (${ASSETS_VERSION})"
+fi
 echo "========================================"
 
 mkdir -p "$CACHE_DIR"
@@ -36,26 +54,48 @@ mkdir -p "$WORKSPACE_DIR"
 
 if [ "$FORCE" = true ] || [ ! -f "$TAR_FILE" ]; then
     echo "Downloading from $ASSETS_URL ..."
+    TMP_TAR="${TAR_FILE}.part"
+    rm -f "$TMP_TAR"
     if command -v wget &> /dev/null; then
-        wget -O "$TAR_FILE" "$ASSETS_URL"
+        wget -O "$TMP_TAR" "$ASSETS_URL"
     elif command -v curl &> /dev/null; then
-        curl -L -o "$TAR_FILE" "$ASSETS_URL"
+        curl -fL --retry 3 --retry-delay 2 -o "$TMP_TAR" "$ASSETS_URL"
     else
-        echo "Error: Neither wget nor curl found. Please install one of them."
+        echo "Error: Neither wget nor curl found. Please install one of them." >&2
         exit 1
     fi
+    mv "$TMP_TAR" "$TAR_FILE"
 else
     echo "Using cached archive: $TAR_FILE"
 fi
 
 echo "Extracting assets to workspace/ ..."
-# The archive is packed with a top-level workspace/ directory. Strip it so the
-# contents land in workspace/ instead of workspace/workspace/.
-TOP_LEVEL_DIRS=$(tar -tzf "$TAR_FILE" | awk -F/ '{print $1}' | sort -u)
+# Extract cleanly into a staging directory first so an interrupted extract does not
+# leave workspace/ half-updated, then swap into workspace/.
+STAGE_DIR="$(mktemp -d "${WORKSPACE_DIR}/.stage.XXXXXX")"
+trap 'rm -rf "$STAGE_DIR"' EXIT
+
+TOP_LEVEL_DIRS="$(tar -tzf "$TAR_FILE" | awk -F/ '{print $1}' | sort -u)"
 if [ "$TOP_LEVEL_DIRS" = "workspace" ]; then
-    tar -xzf "$TAR_FILE" -C "$WORKSPACE_DIR" --strip-components=1
+    tar -xzf "$TAR_FILE" -C "$STAGE_DIR" --strip-components=1
 else
-    tar -xzf "$TAR_FILE" -C "$WORKSPACE_DIR"
+    tar -xzf "$TAR_FILE" -C "$STAGE_DIR"
 fi
 
-echo "Done! Assets are ready in $WORKSPACE_DIR"
+if [ ! -d "$STAGE_DIR/models" ] || [ ! -d "$STAGE_DIR/videos" ]; then
+    echo "Error: Unexpected archive layout. Expected models/ and videos/ directories." >&2
+    exit 1
+fi
+
+rm -rf "$WORKSPACE_DIR/models" "$WORKSPACE_DIR/videos" "$WORKSPACE_DIR/assets"
+mv "$STAGE_DIR/models" "$WORKSPACE_DIR/models"
+mv "$STAGE_DIR/videos" "$WORKSPACE_DIR/videos"
+if [ -d "$STAGE_DIR/assets" ]; then
+    mv "$STAGE_DIR/assets" "$WORKSPACE_DIR/assets"
+fi
+
+printf '%s\n' "$ASSETS_VERSION" > "$VERSION_FILE"
+rm -rf "$STAGE_DIR"
+trap - EXIT
+
+echo "Done! Assets (${ASSETS_VERSION}) are ready in $WORKSPACE_DIR"

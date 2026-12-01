@@ -133,11 +133,13 @@ apps/model-zoo/browser-profile/
 *.dxnn
 *.tar.gz
 *.mp4
+!apps/ai-codes/media/*.mp4
+!apps/ai-codes/apps/*/sample/*.mp4
 *.mov
 *.bin
 
-
-
-scratch/
+# Runtime debug captures & internal sales materials
+debug_camera_nonblack_frame.png
+docs/*-sales-*
 
 

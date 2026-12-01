@@ -1,0 +1,24 @@
+{
+    "score_threshold": 0.4,
+    "nms_threshold": 0.45,
+    "num_keypoints": 17,
+    "keypoint_confidence_threshold": 0.3,
+    "hold_seconds": 1.2,
+    "overhead_wrist_above_nose_ratio": 0.15,
+    "fold_torso_collapse_ratio": 0.45,
+    "neck_hand_horizontal_ratio": 0.95,
+    "player_lock": {
+        "min_height": 0.3,
+        "zone_width": 0.5,
+        "match_iou": 0.3,
+        "match_center": 0.35,
+        "match_height": [
+            0.5,
+            2.0
+        ],
+        "max_speed": 1.0,
+        "release_s": 1.5,
+        "reset_s": 3.0,
+        "_note": "Crowded booth: only one player drives the game. A new player is picked inside the center zone (zone_width of the frame) with a box at least min_height of the frame tall; once locked the same person is followed (IoU >= match_iou or center shift <= match_center x box height, height ratio within match_height, sideways speed at most max_speed box heights per second so a passer-by covering the player cannot carry the lock away). The lock lapses after release_s without a match; the game resets for a different player, or after reset_s with nobody playing."
+    }
+}

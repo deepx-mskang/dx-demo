@@ -1079,6 +1079,17 @@ def render_loop(options, view, render_queue, results, running):
         keep_from = packet.id - 90 if packet.id > 90 else 0
         results.prune_before(keep_from)
 
+def _notify_launcher_ready():
+    import os
+    path = os.environ.get("DX_LAUNCHER_READY_FILE")
+    if not path:
+        return
+    try:
+        with open(path, "w") as f:
+            f.write("ready\n")
+    except OSError:
+        pass
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--palm-model', default=DEFAULT_PALM_MODEL)
@@ -1138,17 +1149,18 @@ def main():
     running = [True]
 
     threads = [
-        threading.Thread(target=capture_loop, args=(args, cap, queues, running)),
-        threading.Thread(target=dispatch_loop, args=(args, queues, running)),
-        threading.Thread(target=hand_loop, args=(args, queues['hand'], results, running)),
-        threading.Thread(target=render_loop, args=(args, view, queues['render'], results, running))
+        threading.Thread(target=capture_loop, args=(args, cap, queues, running), daemon=True),
+        threading.Thread(target=dispatch_loop, args=(args, queues, running), daemon=True),
+        threading.Thread(target=hand_loop, args=(args, queues['hand'], results, running), daemon=True),
+        threading.Thread(target=render_loop, args=(args, view, queues['render'], results, running), daemon=True)
     ]
     if args.show_pose:
-        threads.append(threading.Thread(target=pose_loop, args=(args, queues['pose'], results, running)))
+        threads.append(threading.Thread(target=pose_loop, args=(args, queues['pose'], results, running), daemon=True))
 
     for t in threads:
         t.start()
 
+    _notify_launcher_ready()
     rc = app.exec_()
     running[0] = False
     
@@ -1156,7 +1168,8 @@ def main():
         q.close()
         
     for t in threads:
-        t.join()
+        t.join(timeout=1.5)
+    cap.release()
         
     sys.exit(rc)
 

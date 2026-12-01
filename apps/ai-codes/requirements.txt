@@ -1,0 +1,22 @@
+# AI Codes - Python packages the page server and the three apps (squat, stretch, balloon) import.
+# server.py itself uses only the standard library.
+#
+#   python3 -m venv .venv
+#   .venv/bin/pip install -r requirements.txt
+#
+# NumPy stays on 1.x: dx_engine and the board's OpenCV were built against it, and opencv-python
+# 4.12 and later require NumPy 2, so OpenCV stays below 4.12 too.
+
+numpy>=1.21,<2
+opencv-python>=4.5,<4.12      # GUI build: the apps open windows (cv2.imshow); not -headless
+Pillow>=9.0                   # balloon: text rendering (apps/balloon/render.py)
+packaging>=21.0               # squat: version check in common/runner/sync_runner.py
+
+# the rule tests: .venv/bin/python -m pytest -q (apps/balloon, apps/squat)
+pytest>=7.0
+
+# dx_engine (import dx_engine) is the DEEPX NPU runtime. It is not on PyPI: DX-RT installs its
+# wheels (one per Python version) under /usr/share/libdxrt-bin/python/, and pip picks the one for
+# this Python from there. Without DX-RT installed this line fails: install DX-RT first.
+--find-links /usr/share/libdxrt-bin/python
+dx-engine

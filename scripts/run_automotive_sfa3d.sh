@@ -24,7 +24,7 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 
-"$(dirname "$0")"/kill_automotive.sh
+"$(dirname "$0")"/kill_3d.sh
 
 # Auto-download missing workspace assets
 if [ ! -d "${WORKSPACE}/models" ] || [ ! -d "${WORKSPACE}/videos" ]; then

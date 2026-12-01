@@ -1,0 +1,113 @@
+{
+  "_comment": "AI Codes. DEEPX Runs. — the three showcases. Paths are relative to this folder. Swap `build_video` for a real screen recording of the agent session whenever you have one (mp4/webm).",
+  "demos": [
+    {
+      "id": "squat",
+      "title": "Squat Fitness Mini-Game",
+      "tagline": {
+        "en": "Count squats from body keypoints, arcade style",
+        "ko": "몸의 관절 좌표로 스쿼트 횟수를 세는 아케이드 게임"
+      },
+      "prompt": "Using the yolo26n-pose model on the DEEPX NPU, build a squat-counting fitness mini-game.\n\nCount one squat each time the player goes down and comes back up to standing, using the hip-knee-ankle angle with separate down/up thresholds so keypoint jitter is not counted twice. Overlay a game UI on each frame: the pose skeleton, a big SQUATS counter, the current state (UP / DOWN), and a DEPTH gauge that fills as the player squats lower.\n\nThe app must support both a video-file input and a live camera input, selectable at runtime (--video <file> or --camera <id>). Validate it with dx-agent-dev-showcase/mini-game-squat-fitness/sample/squat_demo.mp4; when run on a video file, save an annotated output video so the result can be reviewed.\n\nPLAYER SELECTION (crowded booth): The camera faces a busy trade-show booth, so several people may be in the frame and passers-by keep walking behind or beside the player. Only ONE player drives the game:\n- When no player is locked, pick the person closest to the horizontal center of the frame who is also near the camera (bounding-box height at least ~30% of the frame height); ignore everyone else.\n- Once picked, lock on to that player and keep tracking the same person from frame to frame (match by box overlap and center distance), even if someone else briefly looks bigger or more central. The size rule applies only when picking a new player, not while locked, because the box shrinks when the player squats or bends forward.\n- Release the lock and pick a new player only after the locked player has been missing for about 1.5 s. If the player stays missing for about 3 s, reset the game so the next visitor starts fresh.\n- Draw a subtle center \"play zone\" guide. Draw the locked player's skeleton in full color and do not draw the other people (or draw them dimmed). Show \"STEP INTO THE CENTER\" when no one is in the zone.\n- Put the selection thresholds in config.json and cover the selection and lock logic with unit tests: several people in frame, a passer-by crossing in front, and the player stepping out and a new one stepping in.\n\nWork autonomously to completion without asking for confirmation or approval; make default decisions per the knowledge base and PRODUCE THE ACTUAL ARTIFACTS (runnable app + setup.sh + run.sh + unit tests for the squat-counting logic, validated headless --no-display --save on the demo video). Do not modify the existing dx-agent-dev-showcase folders. Respond in English.",
+      "agent": "Claude Code (Desktop)",
+      "model": "Claude Opus 5.5 · High",
+      "build": "≈ 19 min · 243 turns",
+      "skills": [
+        "dx-skill-router",
+        "dx-agent-brainstorm",
+        "dx-swe-writing-plans",
+        "dx-agent-tdd",
+        "dx-agent-verify"
+      ],
+      "build_video": "media/squat-build.mp4",
+      "preview": "media/squat-play.mp4",
+      "run": [
+        "{python}",
+        "kiosk_run.py",
+        "apps/squat",
+        "yolo26n_pose_squat_sync.py",
+        "--model",
+        "{model}",
+        "--camera",
+        "{camera}",
+        "--display"
+      ],
+      "card": "media/squat-card.jpg",
+      "category": {
+        "en": "FITNESS",
+        "ko": "피트니스"
+      }
+    },
+    {
+      "id": "stretch",
+      "title": "Stretching Coach Mini-Game",
+      "tagline": {
+        "en": "Three stretches, guided by an animated coach",
+        "ko": "애니메이션 코치를 따라 하는 3단계 스트레칭"
+      },
+      "prompt": "Using the yolo26n-pose model on the DEEPX NPU, build a simple arcade-style stretching mini-game. The game guides the user through three stretch poses, one stage at a time: (1) extend both arms straight overhead, (2) bend forward at the waist (forward fold), and (3) pull the head to one side with one hand for a neck stretch.\n\nFor each stage, render a small coach avatar in a top-left panel that demonstrates the current target stretch. IMPORTANT — the coach must look like a REAL PERSON, not a stick figure: draw it as a FILLED, PROCEDURAL HUMANOID built from the pose keypoints — a round head, a filled torso/pelvis body, and tapered LIMB CAPSULES (filled rounded segments for upper-arm/forearm and thigh/shin) with smooth filled joints, shaded so it reads as a human body silhouette. Do NOT draw it as thin stick-figure lines or a bare keypoint skeleton. Animate the coach so it feels alive — cycle smoothly between a neutral standing pose and the full target stretch pose (a looped demonstration). Show the stretch name and a short text instruction next to the coach.\n\nRecognize each pose from the player's body keypoints (wrists above the head for the overhead reach; torso folded forward with shoulders dropped toward hips for the waist bend; one hand raised beside the head for the neck stretch). When the user holds the matching pose briefly, advance to the next stage; clear the game when all three are done.\n\nOverlay an arcade-style UI on each frame: STAGE n/3, the animated humanoid coach avatar, the target stretch name + instruction, a HOLD progress indicator, and GOOD! / CLEAR! feedback. The generated app must support both a video-file input and a live camera input, selectable at runtime (e.g. --video <file> or --camera <id>). Implement and validate it using the provided demo video at dx-agent-dev-showcase/mini-game-stretching-coach/sample/stretching_demo.mp4, which contains a person performing the three stretches in sequence; derive the coach target-pose shapes as needed (procedurally or from representative frames of that video). When run on a video file, save an annotated output video so the result can be reviewed.\n\nPLAYER SELECTION (crowded booth): The camera faces a busy trade-show booth, so several people may be in the frame and passers-by keep walking behind or beside the player. Only ONE player drives the game:\n- When no player is locked, pick the person closest to the horizontal center of the frame who is also near the camera (bounding-box height at least ~30% of the frame height); ignore everyone else.\n- Once picked, lock on to that player and keep tracking the same person from frame to frame (match by box overlap and center distance), even if someone else briefly looks bigger or more central. The size rule applies only when picking a new player, not while locked, because the box shrinks when the player squats or bends forward.\n- Release the lock and pick a new player only after the locked player has been missing for about 1.5 s. If the player stays missing for about 3 s, reset the game so the next visitor starts fresh.\n- Draw a subtle center \"play zone\" guide. Draw the locked player's skeleton in full color and do not draw the other people (or draw them dimmed). Show \"STEP INTO THE CENTER\" when no one is in the zone.\n- Put the selection thresholds in config.json and cover the selection and lock logic with unit tests: several people in frame, a passer-by crossing in front, and the player stepping out and a new one stepping in.\n\nWork autonomously to completion without asking for confirmation or approval; make default decisions per the knowledge base and PRODUCE THE ACTUAL ARTIFACTS (runnable app + setup.sh + run.sh, validated headless --no-display --save on the demo video). Do not modify the existing dx-agent-dev-showcase folders. Respond in English.",
+      "agent": "Claude Code (Desktop)",
+      "model": "Claude Opus 5.5 · High",
+      "build": "≈ 22 min · 261 turns",
+      "skills": [
+        "dx-skill-router",
+        "dx-agent-brainstorm",
+        "dx-swe-writing-plans",
+        "dx-agent-tdd",
+        "dx-agent-verify"
+      ],
+      "build_video": "media/stretch-build.mp4",
+      "preview": "media/stretch-play.mp4",
+      "run": [
+        "{python}",
+        "kiosk_run.py",
+        "apps/stretch",
+        "yolo26n_pose_sync.py",
+        "--model",
+        "{model}",
+        "--camera",
+        "{camera}",
+        "--display"
+      ],
+      "card": "media/stretch-card.jpg",
+      "category": {
+        "en": "WELLNESS",
+        "ko": "웰니스"
+      }
+    },
+    {
+      "id": "balloon",
+      "title": "Balloon Pop Party Game",
+      "tagline": {
+        "en": "Pop balloons with your hands, beat 3 bosses",
+        "ko": "손으로 풍선을 터뜨리고 보스 3마리를 물리치는 파티 게임"
+      },
+      "prompt": "Using the yolo26n-pose model on the DEEPX NPU, build an arcade-style \"Balloon Pop\" party game for a live camera. Balloons float up from the bottom of the mirrored camera view; players pop them by touching them with their hands (yolo26n-pose has no finger keypoints, so estimate each fingertip by extending the wrist along the elbow-to-wrist direction). Everyone in front of the camera plays at once, with one shared score.\n\nBalloon types: normal, small and fast (more points), gold (bonus points), clock (+3 seconds) and bomb (minus points, screen shake). Quick consecutive pops build a combo multiplier.\n\nThe game has 3 stages. Each stage is a timed balloon wave followed by a BOSS balloon with hit points that moves around the screen and must be hit many times (rate-limit hits per hand). Every stage is harder than the last: balloons spawn faster, rise faster and are smaller, there are more bombs, and the boss has more HP; from stage 2 the boss summons minion balloons, and in stage 3 it also teleports. Use randomness for spawn position, size, speed, type and the boss path.\n\nStart when a player raises a hand above the shoulder. Show a STAGE intro, BOSS!, BOSS DEFEATED / BOSS ESCAPED, and a final score + rank screen, then return to the start screen. Overlay an arcade HUD (STAGE n/3, score, time bar, combo, boss HP bar) in the DEEPX brand colors. Run full screen with Q / ESC to quit; support --camera <id> and --video <file>. Keep the game rules in a module with no camera / NPU dependency and cover them with unit tests. Implement and validate it using the provided demo video at dx-agent-dev-showcase/mini-game-stretching-coach/sample/stretching_demo.mp4 (a person moving their arms), and when run on a video file, save an annotated output video so the result can be reviewed.",
+      "agent": "Claude Code (Desktop)",
+      "model": "Claude Opus 5.5 · High",
+      "build": "≈ 30 min · 287 turns",
+      "skills": [
+        "dx-skill-router",
+        "dx-agent-brainstorm",
+        "dx-swe-writing-plans",
+        "dx-agent-tdd",
+        "dx-agent-verify"
+      ],
+      "build_video": "media/balloon-build.mp4",
+      "preview": "media/balloon-play.mp4",
+      "run": [
+        "{python}",
+        "apps/balloon/balloon_pop.py",
+        "--model",
+        "{model}",
+        "--camera",
+        "{camera}"
+      ],
+      "card": "media/balloon-card.jpg",
+      "category": {
+        "en": "PARTY GAME",
+        "ko": "파티 게임"
+      }
+    }
+  ]
+}

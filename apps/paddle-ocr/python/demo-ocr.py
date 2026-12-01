@@ -8,7 +8,7 @@ from dx_engine import InferenceEngine as IE
 from dx_engine import InferenceOption as IO
 
 from PySide6.QtWidgets import (
-    QApplication, QWidget, QHBoxLayout, QVBoxLayout,
+    QApplication, QWidget, QFrame, QHBoxLayout, QVBoxLayout,
     QLabel, QPushButton, QListWidget, QFileDialog, QSizePolicy, QGridLayout, QScrollArea, QTextEdit, QTableWidget, QTableWidgetItem, QComboBox, QStyledItemDelegate,
     QSlider,
 )
@@ -395,7 +395,7 @@ class CameraThread(QThread):
             if not self.video_path:
                 self._set_autofocus(True)
             self.cap.release()
-        self.wait()
+        self.wait(1500)
 
 class OCRProcessThread(QThread):
     """Thread for OCR processing"""
@@ -460,7 +460,7 @@ class OCRProcessThread(QThread):
         
     def stop(self):
         self.running = False
-        self.wait()
+        self.wait(1500)
 
 class ClickableLabel(QLabel):
     clicked = Signal(int)  # Send index when clicked
@@ -1002,9 +1002,9 @@ class AccuracyInfoWidget(QWidget):
 class ImageViewerApp(QWidget):
     def __init__(self, ocr_workers=None, app_version=None, hide_preview=False, language="korean", video_path=None, camera_id=0, sharpness_mode="off",
                  cam_width=CAMERA_WIDTH, cam_height=CAMERA_HEIGHT, cam_fps=CAMERA_FPS,
-                 crop_size=OCR_CROP_SIZE):
+                 crop_size=OCR_CROP_SIZE, show_exit_btn=False):
         super().__init__()
-        self.setWindowTitle(f"DEEPX OCR Demo — {app_version}")
+        self.setWindowTitle(f"DEEPX M1 Live PP-OCR{app_version or 'v6'} Demo")
         self.language = language
         self.video_path = video_path
         self.camera_id = camera_id
@@ -1013,6 +1013,7 @@ class ImageViewerApp(QWidget):
         self.cam_height = cam_height
         self.cam_fps = cam_fps
         self.crop_size = crop_size
+        self.show_exit_btn = show_exit_btn
         
         # Set window to full screen size
         screen_size = QApplication.primaryScreen().geometry()
@@ -1039,127 +1040,138 @@ class ImageViewerApp(QWidget):
         self.last_scaled_right_image = None
 
     def init_ui(self):
-        main_layout = QHBoxLayout()
-        main_layout.setContentsMargins(12, 12, 12, 12)
-        main_layout.setSpacing(12)
+        # Match the C++ cam_ppocr_v6_demo layout:
+        #   Top: 68px title bar ("DEEPX M1 Live PP-OCRv6 Demo" + optional X exit button)
+        #   Body: 2 centered 640px columns (108px spacing):
+        #     Left  -> Input Image + BBox (640x640) + Performance & Camera Focus Tuning (640x264)
+        #     Right -> Result Text Overlay (640x640) + Inference Result Text (640x264)
+        root_layout = QVBoxLayout()
+        root_layout.setContentsMargins(16, 16, 16, 16)
+        root_layout.setSpacing(12)
 
-        # Inference Result Text (placed below Performance on the right)
-        info_title = QLabel("Inference Result Text")
-        info_title.setStyleSheet(f"""
+        title_bar = QFrame()
+        title_bar.setFixedHeight(68)
+        title_bar.setStyleSheet(f"""
+            QFrame {{
+                background-color: {DEEPX_PANEL};
+                border: 1px solid {DEEPX_BORDER};
+                border-radius: 8px;
+            }}
+        """)
+        title_layout = QHBoxLayout(title_bar)
+        title_layout.setContentsMargins(16, 0, 16, 0)
+        title_layout.setSpacing(8)
+
+        if self.show_exit_btn:
+            title_pad = QWidget()
+            title_pad.setFixedSize(32, 28)
+            title_pad.setStyleSheet("border: none; background: transparent;")
+            title_layout.addWidget(title_pad)
+
+        app_title = QLabel("DEEPX M1 Live PP-OCRv6 Demo")
+        app_title.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        app_title.setStyleSheet("""
+            QLabel {
+                font-size: 34px;
+                font-weight: 800;
+                color: #f4f4f5;
+                background: transparent;
+                border: none;
+                padding-bottom: 2px;
+            }
+        """)
+        title_layout.addWidget(app_title, 1)
+
+        if self.show_exit_btn:
+            exit_btn = QPushButton("X")
+            exit_btn.setFixedSize(32, 28)
+            exit_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            exit_btn.setToolTip("Exit")
+            exit_btn.setStyleSheet(f"""
+                QPushButton {{
+                    color: {DEEPX_TEXT};
+                    background-color: {DEEPX_CARD};
+                    border: 1px solid {DEEPX_BORDER};
+                    border-radius: 6px;
+                    font-size: 13px;
+                    font-weight: bold;
+                }}
+                QPushButton:hover {{
+                    background-color: #3a3a3d;
+                    color: #ffffff;
+                }}
+                QPushButton:pressed {{
+                    background-color: {DEEPX_ACCENT_DARK};
+                }}
+            """)
+            exit_btn.clicked.connect(self.close)
+            title_layout.addWidget(exit_btn)
+
+        root_layout.addWidget(title_bar)
+
+        content_layout = QHBoxLayout()
+        content_layout.setContentsMargins(0, 0, 0, 0)
+        content_layout.setSpacing(108)
+        content_layout.addStretch(1)
+
+        title_css = f"""
             QLabel {{
                 font-size: 18px;
                 font-weight: bold;
                 color: {DEEPX_ACCENT};
-                padding: 6px 0 2px 0;
+                background: transparent;
+                border: none;
             }}
-        """)
+        """
 
-        self.info_text = QTextEdit()
-        self.info_text.setReadOnly(True)
-        self.info_text.setTextInteractionFlags(
-            Qt.TextInteractionFlag.TextSelectableByMouse |
-            Qt.TextInteractionFlag.TextSelectableByKeyboard
-        )
-        self.info_text.setStyleSheet(f"""
-            QTextEdit {{
-                line-height: 1.2;
-                padding: 8px;
-                font-family: 'Consolas', 'Monaco', 'Courier New', monospace;
-                font-size: 14px;
-                background-color: {DEEPX_CARD};
-                color: {DEEPX_TEXT};
-                border: 1px solid {DEEPX_BORDER};
-                border-radius: 10px;
-            }}
-        """)
-        self.info_text.setFont(_font_for_inference_text(self.language))
+        # Left column: Input Image + BBox + Performance / Focus
+        left_column = QVBoxLayout()
+        left_column.setContentsMargins(0, 0, 0, 0)
+        left_column.setSpacing(10)
 
-        text_scroll_area = QScrollArea()
-        text_scroll_area.setWidgetResizable(True)
-        text_scroll_area.setWidget(self.info_text)
-
-        self.preview_grid = None  # Processing Result Preview removed
-
-
-
-        # 1열: Input Image + BBox (비율 2)
-        left_viewer_layout = QVBoxLayout()
-        #left_viewer_layout.addWidget(main_image_title)
         left_title = QLabel("Input Image + BBox")
-        left_title.setStyleSheet(f"""
-            QLabel {{
-                font-size: 16px;
-                font-weight: bold;
-                color: {DEEPX_ACCENT};
-                padding: 4px 0;
-                qproperty-alignment: AlignCenter;
-            }}
-        """)
-        left_viewer_layout.addWidget(left_title)
-        
-        self.left_image_label = QLabel("Please select an image")
+        left_title.setFixedSize(640, 30)
+        left_title.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        left_title.setStyleSheet(title_css)
+        left_column.addWidget(left_title, 0, Qt.AlignmentFlag.AlignHCenter)
+
+        self.left_image_label = QLabel("Waiting for camera")
         self.left_image_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.left_image_label.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        self.left_image_label.setFixedSize(640, 640)
         self.left_image_label.setStyleSheet(f"""
             border: 2px solid {DEEPX_BORDER};
-            border-radius: 10px;
+            border-radius: 8px;
             background-color: {DEEPX_PANEL};
+            color: {DEEPX_TEXT_DIM};
         """)
-        left_viewer_layout.addWidget(self.left_image_label)
-        
-        left_container = QWidget()
-        left_container.setLayout(left_viewer_layout)
-        main_layout.addWidget(left_container, 2)
-        
-        # 2열: Result Text Overlay (비율 2)
-        right_viewer_layout = QVBoxLayout()
-        right_title = QLabel("Result Text Overlay")
-        right_title.setStyleSheet(f"""
-            QLabel {{
-                font-size: 16px;
-                font-weight: bold;
-                color: {DEEPX_ACCENT};
-                padding: 4px 0;
-                qproperty-alignment: AlignCenter;
+        left_column.addWidget(self.left_image_label, 0, Qt.AlignmentFlag.AlignHCenter)
+
+        left_info_panel = QFrame()
+        left_info_panel.setFixedSize(640, 264)
+        left_info_panel.setStyleSheet(f"""
+            QFrame {{
+                background-color: {DEEPX_PANEL};
+                border: 1px solid {DEEPX_BORDER};
+                border-radius: 8px;
             }}
         """)
-        right_viewer_layout.addWidget(right_title)
-        
-        self.right_image_label = QLabel("Please select an image")
-        self.right_image_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.right_image_label.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
-        self.right_image_label.setStyleSheet(f"""
-            border: 2px solid {DEEPX_BORDER};
-            border-radius: 10px;
-            background-color: {DEEPX_PANEL};
-        """)
-        right_viewer_layout.addWidget(self.right_image_label)
-        
-        overlay_container = QWidget()
-        overlay_container.setLayout(right_viewer_layout)
-        main_layout.addWidget(overlay_container, 2)
+        left_info_layout = QVBoxLayout(left_info_panel)
+        left_info_layout.setContentsMargins(14, 12, 14, 12)
+        left_info_layout.setSpacing(8)
 
-        right_layout = QVBoxLayout()
-        right_layout.setContentsMargins(12, 12, 12, 12)
-        right_layout.setSpacing(8)
-
-        # Performance Information (유지)
         self.performance_widget = PerformanceInfoWidget()
-        right_layout.addWidget(self.performance_widget, stretch=1)
-        # 그 아래 Inference Result Text (높이 비율 3:1 로 텍스트 영역이 더 크게)
-        right_layout.addWidget(info_title)
-        right_layout.addWidget(text_scroll_area, stretch=3)
+        left_info_layout.addWidget(self.performance_widget, 1)
 
-        # Bottom-right: focus_absolute (0–100) via V4L2 / CAP_PROP_FOCUS
         self.focus_row_widget = QWidget()
+        self.focus_row_widget.setFixedHeight(34)
+        self.focus_row_widget.setStyleSheet("background: transparent; border: none;")
         focus_row = QHBoxLayout(self.focus_row_widget)
-        focus_row.setContentsMargins(0, 4, 0, 0)
-        focus_row.addStretch(1)
-        focus_lbl = QLabel("Focus Tuning")
-        focus_lbl.setStyleSheet(f"color: {DEEPX_TEXT_DIM}; font-size: 12px;")
+        focus_row.setContentsMargins(0, 0, 0, 0)
+        focus_lbl = QLabel("Camera Focus Tuning")
+        focus_lbl.setStyleSheet(f"color: {DEEPX_TEXT_DIM}; font-size: 12px; border: none; background: transparent;")
         self.focus_slider = QSlider(Qt.Orientation.Horizontal)
         self.focus_slider.setRange(0, 100)
-        self.focus_slider.setFixedWidth(260)
+        self.focus_slider.setFixedWidth(450)
         self.focus_slider.setEnabled(False)
         self.focus_slider.setStyleSheet(f"""
             QSlider::groove:horizontal {{
@@ -1179,28 +1191,109 @@ class ImageViewerApp(QWidget):
             }}
         """)
         focus_row.addWidget(focus_lbl)
+        focus_row.addStretch(1)
         focus_row.addWidget(self.focus_slider)
-        right_layout.addWidget(self.focus_row_widget)
+        left_info_layout.addWidget(self.focus_row_widget)
         self.focus_slider.valueChanged.connect(self._on_focus_slider_changed)
         if self.video_path:
             self.focus_row_widget.hide()
 
+        left_column.addWidget(left_info_panel, 0, Qt.AlignmentFlag.AlignHCenter)
+
+        left_pane = QWidget()
+        left_pane.setFixedWidth(640)
+        left_pane.setLayout(left_column)
+        content_layout.addWidget(left_pane, 0, Qt.AlignmentFlag.AlignTop)
+
+        # Right column: Result Text Overlay + Inference Result Text
+        right_column = QVBoxLayout()
+        right_column.setContentsMargins(0, 0, 0, 0)
+        right_column.setSpacing(10)
+
+        right_title = QLabel("Result Text Overlay")
+        right_title.setFixedSize(640, 30)
+        right_title.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        right_title.setStyleSheet(title_css)
+        right_column.addWidget(right_title, 0, Qt.AlignmentFlag.AlignHCenter)
+
+        self.right_image_label = QLabel("Waiting for OCR")
+        self.right_image_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.right_image_label.setFixedSize(640, 640)
+        self.right_image_label.setStyleSheet(f"""
+            border: 2px solid {DEEPX_BORDER};
+            border-radius: 8px;
+            background-color: {DEEPX_PANEL};
+            color: {DEEPX_TEXT_DIM};
+        """)
+        right_column.addWidget(self.right_image_label, 0, Qt.AlignmentFlag.AlignHCenter)
+
+        text_panel = QFrame()
+        text_panel.setFixedSize(640, 264)
+        text_panel.setStyleSheet(f"""
+            QFrame {{
+                background-color: {DEEPX_PANEL};
+                border: 1px solid {DEEPX_BORDER};
+                border-radius: 8px;
+            }}
+        """)
+        text_panel_layout = QVBoxLayout(text_panel)
+        text_panel_layout.setContentsMargins(14, 12, 14, 12)
+        text_panel_layout.setSpacing(8)
+
+        info_title = QLabel("Inference Result Text")
+        info_title.setStyleSheet(f"""
+            QLabel {{
+                font-size: 18px;
+                font-weight: bold;
+                color: {DEEPX_ACCENT};
+                border: none;
+                background: transparent;
+            }}
+        """)
+        text_panel_layout.addWidget(info_title)
+
+        self.info_text = QTextEdit()
+        self.info_text.setReadOnly(True)
+        self.info_text.setTextInteractionFlags(
+            Qt.TextInteractionFlag.TextSelectableByMouse |
+            Qt.TextInteractionFlag.TextSelectableByKeyboard
+        )
+        self.info_text.setStyleSheet(f"""
+            QTextEdit {{
+                line-height: 1.2;
+                padding: 8px;
+                font-family: 'Consolas', 'Monaco', 'Courier New', monospace;
+                font-size: 14px;
+                background-color: {DEEPX_CARD};
+                color: {DEEPX_TEXT};
+                border: 1px solid {DEEPX_BORDER};
+                border-radius: 8px;
+            }}
+        """)
+        self.info_text.setFont(_font_for_inference_text(self.language))
+
+        text_scroll_area = QScrollArea()
+        text_scroll_area.setWidgetResizable(True)
+        text_scroll_area.setStyleSheet("border: none; background: transparent;")
+        text_scroll_area.setWidget(self.info_text)
+        text_panel_layout.addWidget(text_scroll_area, 1)
+
+        right_column.addWidget(text_panel, 0, Qt.AlignmentFlag.AlignHCenter)
+
+        right_pane = QWidget()
+        right_pane.setFixedWidth(640)
+        right_pane.setLayout(right_column)
+        content_layout.addWidget(right_pane, 0, Qt.AlignmentFlag.AlignTop)
+        content_layout.addStretch(1)
+
+        root_layout.addLayout(content_layout, 1)
+
+        self.preview_grid = None
         self.file_list = None
         self.camera_selector = None
         self.camera_button = None
 
-        right_container = QWidget()
-        right_container.setLayout(right_layout)
-        right_container.setStyleSheet(f"""
-            QWidget {{
-                background-color: {DEEPX_PANEL};
-                border-radius: 12px;
-                border: 1px solid {DEEPX_BORDER};
-            }}
-        """)
-        main_layout.addWidget(right_container, 1)
-
-        self.setLayout(main_layout)
+        self.setLayout(root_layout)
 
     def get_next_worker(self):
         """
@@ -1457,6 +1550,7 @@ class ImageViewerApp(QWidget):
             self.update_display_from_cached(pass_right_display=True)
         
     def closeEvent(self, event):
+        self.hide()
         if self.camera_thread:
             self.stop_camera()
         super().closeEvent(event)
@@ -1556,8 +1650,8 @@ class ImageViewerApp(QWidget):
         qimage_left = QImage(left_rgb.data, w, h, bytes_per_line, QImage.Format.Format_RGB888)
         pixmap_left = QPixmap.fromImage(qimage_left)
         
-        target_width = int(self.left_image_label.width() * 0.9)
-        target_height = int(self.left_image_label.height() * 0.9)
+        target_width = max(1, self.left_image_label.contentsRect().width())
+        target_height = max(1, self.left_image_label.contentsRect().height())
         size = QSize(target_width, target_height)
         
         scaled_left = pixmap_left.scaled(
@@ -1648,6 +1742,8 @@ if __name__ == "__main__":
     parser.add_argument('--high-accuracy', dest='high_accuracy', action='store_true', default=False,
                         help='1920x1080 capture, 960 centre crop, det_v6_m_960 (slower, more detail)')
     parser.add_argument('--hide-preview', dest='hide_preview', action='store_true', default=False)
+    parser.add_argument('--exit-btn', dest='exit_btn', action='store_true', default=False,
+                        help='show exit button in the top-right title bar')
     parser.add_argument('--enable-uvdoc', dest='disable_uvdoc', action='store_false', default=True)
     
     args = parser.parse_args()
@@ -1746,6 +1842,7 @@ if __name__ == "__main__":
         ocr_workers=ocr_workers, app_version="v6", hide_preview=args.hide_preview, language=args.language,
         video_path=video_path, camera_id=args.camera, sharpness_mode=sharpness_mode,
         cam_width=cam_width, cam_height=cam_height, cam_fps=args.fps, crop_size=crop_size,
+        show_exit_btn=args.exit_btn,
     )
     notify_launcher_ready()
     viewer.showFullScreen()

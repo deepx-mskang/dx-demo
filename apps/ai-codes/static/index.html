@@ -1,0 +1,409 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI Codes. DEEPX Runs.</title>
+<style>
+  @font-face { font-family: "Pretendard"; font-weight: 400; src: url("/fonts/Pretendard-Regular.otf"); }
+  @font-face { font-family: "Pretendard"; font-weight: 600; src: url("/fonts/Pretendard-SemiBold.otf"); }
+  @font-face { font-family: "Pretendard"; font-weight: 700; src: url("/fonts/Pretendard-Bold.otf"); }
+  @font-face { font-family: "Pretendard"; font-weight: 800; src: url("/fonts/Pretendard-ExtraBold.otf"); }
+
+  /* DEEPX brand: black-to-blue field, primary blue RGB 10 81 196, electric gradient accents.
+     Sizes in rem, and 1rem follows the screen (16px at 1920 wide, ~21px at 2560). */
+  :root {
+    --ink: #03040a; --navy: #070d2e; --primary: #0a51c4; --electric: #2b4bff; --glow: #5c86ff;
+    --text: #f2f5ff; --dim: #a9b4d6; --line: rgba(92,134,255,.28); --card: rgba(13,22,66,.62);
+    --ok: #35e08a;
+    font-size: clamp(12px, 0.833vw, 28px);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: var(--ink); color: var(--text);
+               font-family: "Pretendard", system-ui, sans-serif; }
+  body::before { content: ""; position: fixed; inset: 0; z-index: -1;
+    background: radial-gradient(ellipse 70% 45% at 50% 110%, rgba(79,123,255,.55), rgba(43,75,255,0) 70%),
+                linear-gradient(#000 0%, #050a24 55%, #0c1a5c 100%); }
+  button { font: inherit; color: inherit; cursor: pointer; }
+  .screen { position: fixed; inset: 0; display: none; flex-direction: column; padding: 3rem 4rem 2.5rem; }
+  .screen.on { display: flex; }
+
+  /* header */
+  .brand { display: flex; align-items: center; gap: 1.2rem; color: var(--dim); font-weight: 700; letter-spacing: .2em; font-size: 1rem; }
+  .brand b { color: #fff; letter-spacing: .08em; font-weight: 800; font-size: 1.6rem; }
+  h1 { margin: 1.2rem 0 .5rem; font-size: 4.2rem; font-weight: 800; letter-spacing: -.02em; line-height: 1.05; }
+  h1 .runs { background: linear-gradient(90deg, #5c86ff, #2b4bff 40%, #b14bff); -webkit-background-clip: text; color: transparent; }
+  .lead { margin: 0; color: var(--dim); font-size: 1.7rem; font-weight: 500; }
+  /* where the visitor is: the same three steps on every screen, the current one lit */
+  .stepper { position: absolute; top: 3rem; right: 4rem; display: flex; align-items: center; gap: .7rem;
+             font-size: 1.15rem; font-weight: 700; color: var(--dim); }
+  .stepper .st { display: flex; align-items: center; gap: .6rem; padding: .45rem 1.1rem .45rem .45rem; border-radius: 999px;
+                 border: 1px solid var(--line); background: rgba(10,20,60,.45); opacity: .55; transition: opacity .3s, background .3s; }
+  .stepper .st i { display: grid; place-items: center; width: 1.9rem; height: 1.9rem; border-radius: 50%; font-style: normal;
+                   font-size: 1rem; border: 1px solid var(--line); color: var(--glow); }
+  .stepper .st.done { opacity: .8; }
+  .stepper .st.done i { background: rgba(53,224,138,.18); border-color: rgba(53,224,138,.5); color: var(--ok); }
+  .stepper .st.now { opacity: 1; color: #fff; border-color: var(--glow);
+                     background: linear-gradient(90deg, rgba(10,81,196,.85), rgba(43,75,255,.85)); box-shadow: 0 0 1.6rem rgba(43,75,255,.5); }
+  .stepper .st.now i { background: #fff; color: var(--electric); border-color: #fff; }
+  .stepper .arrow { color: var(--line); font-size: 1.2rem; }
+  .pickhint { margin-top: 1.8rem; font-size: 1.5rem; font-weight: 700; color: #fff; display: flex; align-items: center; gap: .8rem; }
+  .pickhint::before { content: ""; width: .35rem; height: 1.5rem; border-radius: .2rem; background: linear-gradient(var(--glow), var(--electric)); }
+
+  /* home: three prompt cards */
+  .cards { flex: 1; display: grid; grid-template-columns: repeat(3, 1fr); gap: 2rem; margin-top: 1.2rem; min-height: 0; }
+  /* Hover is a glow that fades in (opacity only, on its own layer): no lift, no zoom and
+     no CSS blur, because moving or re-blurring three large images every frame made the
+     board's screen flicker as the pointer crossed the cards. */
+  .card { position: relative; display: flex; flex-direction: column; text-align: left; padding: 0; overflow: hidden;
+          border: 1px solid var(--line); border-radius: 1.6rem; background: #000;
+          box-shadow: 0 1.6rem 3rem rgba(0,0,0,.45); }
+  .card:focus-visible { outline: none; }
+  .card::before { content: ""; position: absolute; inset: 0; z-index: 3; pointer-events: none; border-radius: inherit;
+                  border: 2px solid var(--glow); box-shadow: inset 0 0 2.6rem rgba(92,134,255,.55);
+                  opacity: 0; transition: opacity .2s ease; will-change: opacity; }
+  .card:hover::before, .card:focus-visible::before { opacity: 1; }
+  /* the whole portrait is shown (nothing cropped); the card's sides are the same picture,
+     blurred and dimmed ahead of time (media/*-card-fill.jpg), so it reads as one image */
+  .card .bg-fill { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  /* full height, natural width, centred; its left and right edges fade into the fill */
+  .card .bg { position: absolute; top: 0; left: 50%; height: 100%; width: auto; max-width: none;
+              transform: translateX(-50%);
+              -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 9%, #000 91%, transparent 100%);
+              mask-image: linear-gradient(90deg, transparent 0, #000 9%, #000 91%, transparent 100%); }
+  .card::after { content: ""; position: absolute; inset: 0; pointer-events: none;
+                 background: linear-gradient(rgba(3,4,10,0) 55%, rgba(3,4,10,.5) 100%); }
+  .card .cat { position: absolute; z-index: 2; left: 1.2rem; top: 1rem; font-weight: 800; font-size: 1.05rem; letter-spacing: .18em;
+               padding: .35rem .9rem; border-radius: 999px; color: #fff; background: rgba(3,4,10,.72);
+               border: 1px solid rgba(160,185,255,.35); }
+  .card .body { position: absolute; z-index: 2; left: 1rem; right: 1rem; bottom: 1rem; height: 40%;
+                display: flex; flex-direction: column; padding: 1.4rem 1.6rem 1.4rem; min-height: 0;
+                border-radius: 1.2rem; border: 1px solid rgba(160,185,255,.22);
+                background: linear-gradient(rgba(6,12,42,.70), rgba(4,8,30,.84));
+                box-shadow: 0 .8rem 2rem rgba(0,0,0,.35); }
+  .card h2 { margin: 0 0 .4rem; font-size: 2rem; font-weight: 800; }
+  .card .tag { color: #8fb0ff; font-weight: 600; font-size: 1.2rem; margin-bottom: .7rem; }
+  .card .quote { flex: 1; min-height: 0; overflow: hidden; color: #c6cfec; font-size: 1.12rem; line-height: 1.5;
+                 font-family: ui-monospace, "DejaVu Sans Mono", monospace;
+                 -webkit-mask-image: linear-gradient(#000 60%, transparent); mask-image: linear-gradient(#000 60%, transparent); }
+  .card .go { margin-top: 1rem; align-self: flex-start; font-weight: 700; font-size: 1.3rem; color: #fff;
+              padding: .7rem 1.4rem; border-radius: 999px; background: linear-gradient(90deg, var(--primary), var(--electric)); }
+
+  /* detail */
+  .top { display: flex; align-items: center; gap: 1.4rem; padding-right: 46rem; min-height: 4.6rem; }
+  .back { display: inline-flex; align-items: center; gap: .6rem; padding: .8rem 1.4rem; font-size: 1.3rem; font-weight: 700;
+          border-radius: 999px; border: 1px solid var(--line); background: rgba(10,20,60,.6); }
+  .back:hover { border-color: var(--glow); }
+  .top h2 { margin: 0; font-size: 2.6rem; font-weight: 800; }
+  .top .tag { color: var(--glow); font-size: 1.4rem; font-weight: 600; }
+  .detail { flex: 1; display: grid; grid-template-columns: 38fr 62fr; gap: 2.2rem; margin-top: 1.8rem; min-height: 0; }
+  .panel { display: flex; flex-direction: column; min-height: 0; border: 1px solid var(--line); border-radius: 1.4rem;
+           background: var(--card); padding: 1.6rem 1.8rem; }
+  .label { font-size: 1.05rem; font-weight: 800; letter-spacing: .22em; color: var(--glow); margin-bottom: .9rem; display: flex; align-items: center; gap: .7rem; }
+  .label .dot { width: .7rem; height: .7rem; border-radius: 50%; background: var(--ok); box-shadow: 0 0 .8rem var(--ok); }
+  .prompt { flex: 1; min-height: 0; overflow: auto; margin: 0; white-space: pre-wrap; word-break: break-word;
+            font-family: ui-monospace, "DejaVu Sans Mono", monospace; font-size: 1.32rem; line-height: 1.6; color: #e6ebff;
+            padding: 1.2rem 1.3rem; border-radius: 1rem; background: rgba(2,4,18,.75); border: 1px solid rgba(92,134,255,.18); }
+  .prompt .caret { display: inline-block; width: .6em; height: 1.1em; vertical-align: -.15em; background: var(--glow); animation: blink 1s steps(2) infinite; }
+  @keyframes blink { 50% { opacity: 0; } }
+  .meta { display: grid; grid-template-columns: auto 1fr; gap: .5rem 1.2rem; margin-top: 1.2rem; font-size: 1.2rem; }
+  .meta dt { color: var(--dim); font-weight: 600; }
+  .meta dd { margin: 0; font-weight: 700; }
+  .skills { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: 1rem; font-size: 1.05rem; }
+  .skills span { padding: .3rem .7rem; border-radius: .6rem; background: rgba(43,75,255,.18); border: 1px solid var(--line); }
+  .skills b { color: var(--dim); font-weight: 400; }
+  .video { position: relative; flex: 1; min-height: 0; border-radius: 1rem; overflow: hidden; background: #000;
+           border: 1px solid rgba(92,134,255,.18); }
+  .video video { width: 100%; height: 100%; object-fit: contain; display: block; }
+  .video .wait { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+                 color: var(--dim); font-size: 1.5rem; font-weight: 600; }
+  .runbar { display: flex; align-items: center; gap: 1.6rem; margin-top: 1.4rem; }
+  .run { display: inline-flex; align-items: center; gap: .9rem; padding: 1.15rem 2.4rem; border: 0; border-radius: 999px;
+         font-size: 1.9rem; font-weight: 800; color: #fff; background: linear-gradient(90deg, var(--primary), var(--electric) 60%, #7a4bff);
+         box-shadow: 0 0 2.6rem rgba(43,75,255,.55); transition: transform .2s, box-shadow .2s; }
+  .run:hover { transform: scale(1.03); box-shadow: 0 0 3.4rem rgba(92,134,255,.75); }
+  .run:disabled { opacity: .5; transform: none; }
+  .hint { color: var(--dim); font-size: 1.2rem; line-height: 1.5; }
+
+  /* while the demo app is up */
+  .busy { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; flex-direction: column; gap: 1.2rem;
+          background: rgba(3,4,10,.86); z-index: 10; font-size: 2rem; font-weight: 800; }
+  .busy.on { display: flex; }
+  .busy small { font-size: 1.3rem; font-weight: 500; color: var(--dim); }
+  .busy .stop { margin-top: 1rem; padding: .8rem 1.8rem; font-size: 1.3rem; font-weight: 700; border-radius: 999px;
+                border: 1px solid var(--line); background: rgba(10,20,60,.7); }
+  .spin { width: 3.4rem; height: 3.4rem; border-radius: 50%; border: .35rem solid rgba(92,134,255,.25); border-top-color: var(--glow); animation: spin 1s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .foot { margin-top: 1.4rem; display: flex; justify-content: space-between; color: var(--dim); font-size: 1.05rem; }
+  .error { color: #ff7a7a; }
+</style>
+</head>
+<body>
+
+<section id="home" class="screen on">
+  <div class="brand"><b>DEEPX</b><span>AGENT-DRIVEN DEVELOPMENT</span></div>
+  <h1>AI Codes. <span class="runs">DEEPX Runs.</span></h1>
+  <p class="lead" data-t="lead"></p>
+  <div class="stepper"></div>
+  <div class="pickhint" data-t="pick"></div>
+  <div class="cards" id="cards"></div>
+  <div class="foot"><span data-t="foot"></span><span>Q / ESC</span></div>
+</section>
+
+<section id="detail" class="screen">
+  <div class="stepper"></div>
+  <div class="top">
+    <button class="back" id="back">← <span data-t="back"></span></button>
+    <div><h2 id="d-title"></h2><div class="tag" id="d-tag"></div></div>
+  </div>
+  <div class="detail">
+    <div class="panel">
+      <div class="label" data-t="prompt"></div>
+      <pre class="prompt" id="d-prompt"></pre>
+      <dl class="meta" id="d-meta"></dl>
+      <div class="skills" id="d-skills"></div>
+    </div>
+    <div class="panel">
+      <div class="label"><span class="dot"></span><span data-t="atwork"></span></div>
+      <div class="video"><video id="d-video" muted playsinline preload="auto"></video>
+        <div class="wait" id="d-wait" data-t="reading"></div></div>
+      <div class="runbar">
+        <button class="run" id="run">▶ <span data-t="run"></span></button>
+        <div class="hint" data-t="hint"></div>
+      </div>
+    </div>
+  </div>
+  <div class="foot"><span data-t="foot"></span><span>Q / ESC</span></div>
+</section>
+
+<div class="busy" id="busy">
+  <div class="stepper"></div>
+  <div class="spin"></div>
+  <div id="busy-title"></div>
+  <small data-t="busyhint"></small>
+  <div style="display:flex;gap:1rem">
+    <button class="stop" id="stop-home">⌂ <span data-t="back"></span></button>
+    <button class="stop" id="stop" data-t="stop"></button>
+  </div>
+</div>
+
+<script>
+const T = {
+  en: {
+    lead: "One prompt. An AI coding agent builds the app. The DEEPX NPU runs it — live, right here.",
+    s1: "Pick a prompt", s2: "Watch the agent build it", s3: "Play the result",
+    pick: "Choose one of three prompts",
+    foot: "Built with dx-agent-dev (DEEPX Agent-Driven Development) · runs on DEEPX DX-M1",
+    back: "Back to start", prompt: "THE PROMPT", atwork: "AI AGENT AT WORK — RECORDED SESSION",
+    reading: "The agent is reading the prompt…", run: "Run the demo",
+    hint: "Live camera · stand 2–3 m back<br>In the game: “Back to start” goes home · Q / ESC comes back here",
+    choose: "Choose this prompt →", agent: "Coding agent", model: "Model", build: "Build", skills: "Skills",
+    starting: "Starting the demo…", running: "Demo is running", busyhint: "In the game: “Back to start” (or H) goes home · Q / ESC comes back here",
+    stop: "Stop the demo", failed: "The demo could not start",
+  },
+  ko: {
+    lead: "프롬프트 하나면 AI 코딩 에이전트가 앱을 만들고, DEEPX NPU가 바로 실행합니다.",
+    s1: "프롬프트 선택", s2: "에이전트가 만드는 과정 보기", s3: "결과물 체험",
+    pick: "세 가지 프롬프트 중 하나를 고르세요",
+    foot: "dx-agent-dev(DEEPX 에이전트 기반 개발)로 제작 · DEEPX DX-M1에서 실행",
+    back: "처음으로", prompt: "프롬프트", atwork: "AI 에이전트 작업 화면 — 녹화된 세션",
+    reading: "에이전트가 프롬프트를 읽는 중…", run: "데모 실행",
+    hint: "라이브 카메라 · 2~3m 뒤에 서 주세요<br>게임의 ‘처음으로’는 처음 화면으로 · Q / ESC는 이 화면으로",
+    choose: "이 프롬프트 선택 →", agent: "코딩 에이전트", model: "모델", build: "빌드", skills: "스킬",
+    starting: "데모를 시작하는 중…", running: "데모 실행 중", busyhint: "게임 화면의 ‘처음으로’(또는 H)는 처음 화면으로 · Q / ESC는 이 화면으로 돌아옵니다",
+    stop: "데모 종료", failed: "데모를 시작하지 못했습니다",
+  },
+};
+let L = T.en, lang = "en", demos = [], current = null, typer = 0, poll = 0;
+const $ = (id) => document.getElementById(id);
+const t = (k) => (L[k] ?? T.en[k] ?? k);
+const pick = (v) => (v && typeof v === "object") ? (v[lang] ?? v.en ?? "") : (v ?? "");
+
+function applyLang() {
+  document.documentElement.lang = lang;
+  document.querySelectorAll("[data-t]").forEach((n) => { n.innerHTML = t(n.dataset.t); });
+}
+
+/* the three steps, drawn into every .stepper; `n` is the current one */
+function setStep(n) {
+  document.querySelectorAll(".stepper").forEach((box) => {
+    box.innerHTML = [1, 2, 3].map((k) => {
+      const cls = k < n ? "done" : k === n ? "now" : "";
+      const mark = k < n ? "✓" : k;
+      return `<span class="st ${cls}"><i>${mark}</i>${t("s" + k)}</span>`;
+    }).join('<span class="arrow">›</span>');
+  });
+}
+
+function show(id) {
+  setStep(id === "home" ? 1 : 2);
+  document.querySelectorAll(".screen").forEach((s) => s.classList.toggle("on", s.id === id));
+  // only the visible screen's videos play
+  document.querySelectorAll("video").forEach((v) => {
+    if (v.closest(".screen.on")) {
+      if (!v.dataset.auto) return;
+      // a video left paused behind a full-screen game can come back without a decoded
+      // frame (a black card): reload it in that case
+      if (v.readyState < 2 || !v.videoWidth || v.closest("#home")) v.load();
+      v.play().catch(() => {});
+    } else v.pause();
+  });
+}
+
+function renderCards() {
+  const box = $("cards");
+  box.innerHTML = "";
+  demos.forEach((d, i) => {
+    const b = document.createElement("button");
+    b.className = "card";
+    b.innerHTML = `
+      <img class="bg-fill" alt="" src="/${d.card.replace(/\.jpg$/, "-fill.jpg")}"><img class="bg" alt="" src="/${d.card}"><span class="cat"></span>
+      <div class="body"><h2></h2><div class="tag"></div><div class="quote"></div><span class="go">${t("choose")}</span></div>`;
+    b.querySelector(".cat").textContent = pick(d.category);
+    b.querySelector("h2").textContent = d.title;
+    b.querySelector(".tag").textContent = pick(d.tagline);
+    b.querySelector(".quote").textContent = `“${d.prompt}”`;
+    b.addEventListener("click", () => openDemo(d));
+    box.appendChild(b);
+  });
+}
+
+function openDemo(d) {
+  current = d;
+  $("d-title").textContent = d.title;
+  $("d-tag").textContent = pick(d.tagline);
+  $("d-meta").innerHTML = "";
+  [["agent", d.agent], ["model", d.model], ["build", d.build]].forEach(([k, v]) => {
+    if (!v) return;
+    const dt = document.createElement("dt"); dt.textContent = t(k);
+    const dd = document.createElement("dd"); dd.textContent = v;
+    $("d-meta").append(dt, dd);
+  });
+  $("d-skills").innerHTML = (d.skills || []).map((s) => `<span>${s}</span>`).join("<b>→</b>");
+  const v = $("d-video");
+  v.pause(); v.removeAttribute("src"); v.load();
+  delete v.dataset.auto;
+  $("d-wait").style.display = "";
+  show("detail");
+  typePrompt(d.prompt, () => {
+    // the prompt is in: the agent starts working
+    v.src = "/" + d.build_video;
+    v.dataset.auto = "1";
+    delete v.dataset.done;
+    v.play().catch(() => {});
+    $("d-wait").style.display = "none";
+  });
+}
+
+/* the prompt types itself out (fast: ~2.5 s however long it is); a click skips */
+function typePrompt(text, done) {
+  clearInterval(typer);
+  const box = $("d-prompt");
+  const step = Math.max(2, Math.ceil(text.length / 120));
+  let n = 0;
+  const caret = '<span class="caret"></span>';
+  const render = () => { box.textContent = text.slice(0, n); box.insertAdjacentHTML("beforeend", caret); box.scrollTop = box.scrollHeight; };
+  const finish = () => { clearInterval(typer); typer = 0; n = text.length; render(); box.scrollTop = 0; box.onclick = null; done(); };
+  box.onclick = finish;
+  typer = setInterval(() => { n = Math.min(text.length, n + step); render(); if (n >= text.length) finish(); }, 20);
+}
+
+async function runDemo() {
+  if (!current) return;
+  $("run").disabled = true;
+  $("busy-title").textContent = t("starting");
+  $("busy").classList.add("on");
+  setStep(3);
+  $("d-video").pause();
+  try {
+    const r = await fetch("/api/run", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: current.id }) });
+    if (!r.ok) throw new Error((await r.json()).error || r.status);
+    setTimeout(() => { if ($("busy").classList.contains("on")) $("busy-title").textContent = t("running"); }, 2500);
+    watch();
+  } catch (e) {
+    $("busy-title").innerHTML = `<span class="error">${t("failed")}: ${e.message}</span>`;
+    setTimeout(endBusy, 3000);
+  }
+}
+
+function watch() {
+  clearInterval(poll);
+  poll = setInterval(async () => {
+    try {
+      const s = await (await fetch("/api/status")).json();
+      if (!s.running) {
+        endBusy();
+        if (s.last_exit && s.last_exit.home) { home(); return; }   // the in-game "Back to start"
+        if (s.last_exit && s.last_exit.code && s.last_exit.seconds < 5) {
+          alert(`${t("failed")} (exit ${s.last_exit.code}) — ~/logs/ai-codes/${s.last_exit.id}.log`);
+        }
+      }
+    } catch {}
+  }, 600);
+}
+
+function endBusy() {
+  clearInterval(poll);
+  setStep(current ? 2 : 1);
+  $("busy").classList.remove("on");
+  $("run").disabled = false;
+  if ($("detail").classList.contains("on")) resumeBuildVideo();
+}
+
+/* back from a demo: the build video carries on where Run stopped it; one that had
+   played to the end stays on its last frame (a full-screen game can drop the
+   decoded frame, so it is reloaded and put back on the end) */
+function resumeBuildVideo() {
+  const v = $("d-video");
+  if (!v.dataset.auto) return;
+  if (!v.dataset.done) { v.play().catch(() => {}); return; }
+  if (v.readyState >= 2 && v.videoWidth) return;
+  v.addEventListener("loadeddata", () => { v.currentTime = v.duration; }, { once: true });
+  v.load();
+}
+
+function home() {
+  clearInterval(typer);
+  current = null;
+  // let go of the build video's decoder first: the board's Chromium decodes in
+  // hardware with a few decoder slots, and the three card previews need theirs back
+  const v = $("d-video");
+  v.pause(); v.removeAttribute("src"); v.load(); delete v.dataset.auto;
+  show("home");
+}
+
+// the build video plays once and stays on its last frame (no loop)
+$("d-video").addEventListener("ended", (e) => { e.target.dataset.done = "1"; });
+$("back").addEventListener("click", home);
+$("run").addEventListener("click", runDemo);
+$("stop").addEventListener("click", () => fetch("/api/stop", { method: "POST" }));
+$("stop-home").addEventListener("click", async () => {
+  await fetch("/api/stop", { method: "POST" }).catch(() => {});
+  endBusy();
+  home();
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" || e.code === "KeyQ") {
+    // while a game is up, Q / ESC that reach the page (the game window did not get the
+    // focus) end the game, not the whole demo
+    if ($("busy").classList.contains("on")) fetch("/api/stop", { method: "POST" }).catch(() => {});
+    else fetch("/quit", { method: "POST" }).catch(() => {});
+  }
+  else if (e.code === "KeyH" && $("busy").classList.contains("on")) $("stop-home").click();
+  else if (e.key === "Backspace" && current) home();
+});
+
+(async () => {
+  const cat = await (await fetch("/api/demos")).json();
+  lang = T[cat.lang] ? cat.lang : "en";
+  L = T[lang];
+  demos = cat.demos;
+  applyLang();
+  setStep(1);
+  renderCards();
+  const s = await (await fetch("/api/status")).json();
+  if (s.running) { $("busy").classList.add("on"); $("busy-title").textContent = t("running"); watch(); }
+})();
+</script>
+</body>
+</html>

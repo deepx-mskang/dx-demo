@@ -669,7 +669,9 @@ class DemoWindow(QMainWindow):
             SegWorker(options.model_seg, self.queues['seg'], self.store, self.running),
             DepthWorker(options.model_depth, self.queues['depth'], self.store, self.running)
         ]
-        for w in self.workers: w.start()
+        for w in self.workers:
+            w.daemon = True
+            w.start()
         
         self.video_thread = VideoThread(self.queues, self.store, self.running, options)
         self.video_thread.frame_ready.connect(self.update_frames)
@@ -715,10 +717,18 @@ class DemoWindow(QMainWindow):
         label.setPixmap(pix)
 
     def closeEvent(self, event):
+        self.hide()
         self.running[0] = False
         for q in self.queues.values(): q.close()
-        for w in self.workers: w.join()
-        self.video_thread.wait()
+        for w in self.workers: w.join(timeout=1.5)
+        self.video_thread.wait(1500)
+        for w in self.workers:
+            eng = getattr(w, "engine", None)
+            if eng is not None and hasattr(eng, "dispose"):
+                try:
+                    eng.dispose()
+                except Exception:
+                    pass
         event.accept()
 
     def keyPressEvent(self, event):
