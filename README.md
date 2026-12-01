@@ -1,5 +1,13 @@
 # dx-demos
 
+> [!IMPORTANT]
+> **고지 사항 (Disclaimer)**
+>
+> 본 저장소의 모든 코드 및 자료는 **개인이 제작·관리하는 비공식 프로젝트**이며, **주식회사 딥엑스(DEEPX)의 공식 자료·제품·릴리스가 아닙니다.**
+> 작성자 및 회사는 본 저장소의 내용에 대해 **어떠한 보증도 제공하지 않으며, 유지·보수, 버그 수정, 업데이트 및 기술 지원에 대한 책임과 의무가 없습니다.** 본 코드는 "있는 그대로(AS-IS)" 제공되며, 사용에 따른 모든 책임은 사용자 본인에게 있습니다.
+>
+> *This repository is a personal, unofficial project and is **not** an official release or material of DEEPX. It is provided "as is", without warranty of any kind, and carries **no obligation or responsibility for maintenance, updates, or support**. For official SDKs and documentation, please refer to [developer.deepx.ai](https://developer.deepx.ai/).*
+
 DEEPX NPU 런타임(DXRT)을 활용한 데모 모음입니다. 객체 검출, 세그멘테이션, OCR, 로보틱스, 자율주행 등 다양한 `.dxnn` 모델 예제를 포함합니다.
 
 **지원 환경:** Ubuntu 20.04 / 22.04 / 24.04 / debian 12 / debian 13 (x86_64, aarch64)
